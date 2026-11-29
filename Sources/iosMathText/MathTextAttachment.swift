@@ -317,18 +317,43 @@ public final class MTAppearanceObserver {
     public static let shared = MTAppearanceObserver()
 
     private var observation: NSKeyValueObservation?
-    
+    private var launchObserver: NSObjectProtocol?
+
     private init() {
+        startObservingIfPossible()
+        if observation == nil {
+            // NSApp doesn't exist yet, e.g. when called from a SwiftUI App's init(). Start once the app finished launching.
+            launchObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didFinishLaunchingNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.startObservingIfPossible()
+                }
+            }
+        }
+    }
+
+    private func startObservingIfPossible() {
+        guard observation == nil, let app = NSApp else { return }
+
         // Safely hook into the application's appearance lifecycle on the MainActor
-        observation = NSApp.observe(\.effectiveAppearance, options: [.new]) { _, _ in
+        observation = app.observe(\.effectiveAppearance, options: [.new]) { _, _ in
             NotificationCenter.default.post(
                 name: MathTextAttachment.appearanceChangeNotification,
                 object: nil
             )
         }
+
+        if let launchObserver {
+            NotificationCenter.default.removeObserver(launchObserver)
+            self.launchObserver = nil
+        }
     }
-    
+
     /// Force-initializes the singleton instance. Call this once during app startup if needed.
+    /// Safe to call before the app finished launching (e.g. in a SwiftUI App's init()); observing then starts once it has.
     public func start() {}
 }
 
