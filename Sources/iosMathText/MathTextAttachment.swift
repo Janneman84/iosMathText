@@ -257,10 +257,10 @@ class MathTextAttachment: NSTextAttachment {
         #if canImport(UIKit)
         let label = renderingMode == .alwaysTemplate ? Self.mtMathUILabel : MTMathUILabel()
         if renderingMode == .alwaysOriginal {
-            label.textColor = color
-            if let appearance {
-                label.overrideUserInterfaceStyle = appearance.userInterfaceStyle // UIKit draws a view with its own traits
-            }
+            // Resolve dynamic colors (e.g. .label) for the view's appearance up front. UIKit draws a view with its own
+            // traits, and this freshly created label isn't in a window, so its traits don't reliably reflect an override
+            // (it rendered dark-mode equations in light-mode colors when the window was dark from the start).
+            label.textColor = appearance.map { color.resolvedColor(with: $0) } ?? color
         }
         label.contentScaleFactor = scale
         #elseif canImport(AppKit)
