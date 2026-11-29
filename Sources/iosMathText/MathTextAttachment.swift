@@ -127,7 +127,7 @@ class MathTextAttachment: NSTextAttachment {
         }
 
         if updateImage && !dontUpdateImage {
-            image = createMathLabelImage() ?? image
+            image = cachedOrNewImage() ?? image
         }
         
         return updateImage
@@ -223,31 +223,116 @@ class MathTextAttachment: NSTextAttachment {
     var imageIsScaledDown: Bool = false // unused on iOS
     #endif
     
-    /// Renders the image with dynamic colors (e.g. `.label`) resolved against the view's appearance rather than
-    /// whatever appearance happens to be current, so it's correct for views/windows that override light/dark mode.
-    @MainActor
-    private func createMathLabelImage() -> MTImage? {
-        guard let appearance, imageDependsOnAppearance else {
-            return renderMathLabelImage()
+    // MARK: - Image cache
+
+    /// A rendered image as stored in the cache.
+    final class CachedImage {
+        let image: MTImage
+        /// On macOS the attachment's bounds (which carry the baseline offset) are set while rendering, so a cache hit restores them.
+        let baselineOffset: CGFloat
+        init(image: MTImage, baselineOffset: CGFloat) {
+            self.image = image
+            self.baselineOffset = baselineOffset
         }
-        var result: MTImage?
+    }
+
+    /// Rendered images, shared by all attachments and views with the same LaTeX and render settings, so reused table cells,
+    /// re-parsing (e.g. after editing or toggling ignore$) and repeated equations don't render again. Limited by bytes,
+    /// and emptied automatically by the system under memory pressure. See `MathImageCache`.
+    @MainActor static let imageCache: NSCache<NSString, CachedImage> = {
+        let cache = NSCache<NSString, CachedImage>()
+        cache.totalCostLimit = 32 * 1024 * 1024
+        return cache
+    }()
+
+    /// LaTeX that iosMath couldn't parse, so it isn't rendered (and logged) again every time the text is set.
+    @MainActor static var failedLatex = Set<String>()
+
+    @MainActor
+    private func cachedOrNewImage() -> MTImage? {
+        guard !Self.failedLatex.contains(latex) else { return nil }
+        let key = cacheKey() as NSString
+        if let cached = Self.imageCache.object(forKey: key) {
+            #if canImport(AppKit)
+            bounds = .init(x: 0, y: 0-cached.baselineOffset, width: cached.image.size.width, height: cached.image.size.height)
+            #endif
+            return cached.image
+        }
+        guard let image = createMathLabelImage() else { return nil }
+        #if canImport(UIKit)
+        let baselineOffset: CGFloat = 0 // stored in the UIImage itself
+        let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+        #elseif canImport(AppKit)
+        let baselineOffset = 0-bounds.origin.y
+        let cost = image.representations.reduce(0) { $0 + (($1 as? NSBitmapImageRep).map { $0.bytesPerRow * $0.pixelsHigh } ?? 0) }
+        #endif
+        Self.imageCache.setObject(CachedImage(image: image, baselineOffset: baselineOffset), forKey: key, cost: cost)
+        return image
+    }
+
+    /// Everything that affects the rendered image. Template images (iOS equations without `\color`) are tinted when drawn,
+    /// so their color and appearance don't matter; otherwise the color is resolved for the view's appearance.
+    @MainActor
+    private func cacheKey() -> String {
+        var colorKey = "template"
+        if imageDependsOnAppearance {
+            colorKey = withAppearance { Self.componentsKey(of: resolvedColor) } + "|" + appearanceKey
+        }
+        return [latex, font, "\(fontSize)", "\(scale)", "\(mode.rawValue)", colorKey].joined(separator: "\u{1F}")
+    }
+
+    /// The text color as it will be drawn. Call within `withAppearance` on macOS, where colors resolve against the current appearance.
+    private var resolvedColor: MTColor {
+        #if canImport(UIKit)
+        return appearance.map { color.resolvedColor(with: $0) } ?? color
+        #elseif canImport(AppKit)
+        return color.usingColorSpace(.sRGB) ?? color
+        #endif
+    }
+
+    private static func componentsKey(of color: MTColor) -> String {
+        #if canImport(UIKit)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard color.getRed(&r, green: &g, blue: &b, alpha: &a) else { return "\(color)" }
+        #elseif canImport(AppKit)
+        guard let rgb = color.usingColorSpace(.sRGB) else { return "\(color)" }
+        let r = rgb.redComponent, g = rgb.greenComponent, b = rgb.blueComponent, a = rgb.alphaComponent
+        #endif
+        return "\(r),\(g),\(b),\(a)"
+    }
+
+    // MARK: - Rendering
+
+    /// Runs `body` with dynamic colors (e.g. `.label`) resolving against the view's appearance rather than whatever
+    /// appearance happens to be current, so it's correct for views/windows that override light/dark mode.
+    @MainActor
+    private func withAppearance<T>(_ body: () -> T) -> T {
+        guard let appearance, imageDependsOnAppearance else {
+            return body()
+        }
+        var result: T?
         #if canImport(UIKit)
         appearance.performAsCurrent {
-            result = renderMathLabelImage()
+            result = body()
         }
         #elseif canImport(AppKit)
         if #available(macOS 11.0, *) {
             appearance.performAsCurrentDrawingAppearance {
-                result = renderMathLabelImage()
+                result = body()
             }
         } else {
             let previous = NSAppearance.current
             NSAppearance.current = appearance
-            result = renderMathLabelImage()
+            result = body()
             NSAppearance.current = previous
         }
         #endif
-        return result
+        return result!
+    }
+
+    @MainActor
+    private func createMathLabelImage() -> MTImage? {
+        withAppearance { renderMathLabelImage() }
     }
 
     @MainActor
@@ -277,6 +362,7 @@ class MathTextAttachment: NSTextAttachment {
         label.latex = latex
 
         if label.error != nil {
+            Self.failedLatex.insert(latex)
             print("iosMath error processing \"\(latex)\": \(label.error?.localizedDescription ?? "unknown")" )
             return nil
         }
@@ -395,6 +481,26 @@ class MathTextAttachment: NSTextAttachment {
         )
     }
 
+}
+
+/// The cache of rendered equation images, shared by all `MathLabel` and `MathTextView` instances.
+///
+/// Equations with the same LaTeX, math font, size and color are only rendered once. The cache is limited by memory and is
+/// also emptied automatically by the system under memory pressure.
+@MainActor
+public enum MathImageCache {
+
+    /// The maximum memory used by cached images, in bytes. Defaults to 32 MB. Set to 0 for no limit (other than memory pressure).
+    public static var costLimit: Int {
+        get { MathTextAttachment.imageCache.totalCostLimit }
+        set { MathTextAttachment.imageCache.totalCostLimit = newValue }
+    }
+
+    /// Removes all cached images and remembered parse failures, e.g. after registering a custom math font under an existing name.
+    public static func removeAll() {
+        MathTextAttachment.imageCache.removeAllObjects()
+        MathTextAttachment.failedLatex.removeAll()
+    }
 }
 
 #if os(iOS)
