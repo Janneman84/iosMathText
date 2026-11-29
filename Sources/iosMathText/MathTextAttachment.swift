@@ -172,10 +172,13 @@ class MathTextAttachment: NSTextAttachment {
         set {
             if internalImage != newValue {
                 internalImage = newValue
-                if appliedImageIsScaledDown != nil {
-                    applyDrawingMode() // the pixel perfect cell holds the image, so it needs the new one too
-                } else {
-                    super.image = newValue
+                // Set up the drawing mode right away rather than waiting for a bounds query: NSTextField (MathLabel) only
+                // queries the bounds of equations that don't fit, so otherwise equations that do fit never get the pixel
+                // perfect cell and look blurry. Too-wide equations still get scaled down via the cell's cellFrame().
+                // When the cell is already in use it holds the image, so it needs the new one too.
+                applyDrawingMode()
+                if appliedImageIsScaledDown == nil {
+                    super.image = newValue // drawing mode couldn't be set up (not on the main thread)
                 }
             }
         }
@@ -469,20 +472,30 @@ public class PixelPerfectAttachmentCell: NSTextAttachmentCell {
     // - Does not round down anything, so pixel precision available here
     // - Does not adjust text spacing, so only apply as little correction as possible (a pixel at most)
     public override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
-        
-        guard let controlView else {
+
+        let alignedFrame: NSRect
+        if let context = NSGraphicsContext.current?.cgContext {
+            // Snap to physical pixels using the transform that's actually used for drawing. The frame isn't always in
+            // the controlView's coordinates: NSTextField (MathLabel) draws its text already translated to the line's
+            // origin, which can be a fraction of a pixel, so converting via the controlView would miss that offset.
+            var deviceFrame = context.convertToDeviceSpace(cellFrame)
+            deviceFrame.origin.x = deviceFrame.origin.x.rounded()
+            deviceFrame.origin.y = deviceFrame.origin.y.rounded()
+            alignedFrame = context.convertToUserSpace(deviceFrame)
+        } else if let controlView {
+            // 1. Convert to physical pixels
+            var backingFrame = controlView.convertToBacking(cellFrame)
+
+            // 2. Snap to physical pixels
+            backingFrame.origin.x = backingFrame.origin.x.rounded()
+            backingFrame.origin.y = backingFrame.origin.y.rounded()
+
+            // 3. Convert back to points
+            alignedFrame = controlView.convertFromBacking(backingFrame)
+        } else {
             super.draw(withFrame: cellFrame, in: nil)
             return
         }
-        // 1. Convert to physical pixels
-        var backingFrame = controlView.convertToBacking(cellFrame)
-
-        // 2. Snap to physical pixels
-        backingFrame.origin.x = backingFrame.origin.x.rounded()
-        backingFrame.origin.y = backingFrame.origin.y.rounded()
-
-        // 3. Convert back to points
-        let alignedFrame = controlView.convertFromBacking(backingFrame)
 
         super.draw(withFrame: alignedFrame.offsetBy(dx: 0, dy: 0-drawBaselineOffsetCorrection), in: controlView)
     }
