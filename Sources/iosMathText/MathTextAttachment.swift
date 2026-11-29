@@ -172,28 +172,49 @@ class MathTextAttachment: NSTextAttachment {
         set {
             if internalImage != newValue {
                 internalImage = newValue
-                super.image = newValue
+                if appliedImageIsScaledDown != nil {
+                    applyDrawingMode() // the pixel perfect cell holds the image, so it needs the new one too
+                } else {
+                    super.image = newValue
+                }
             }
         }
     }
-    
+
     /// On Mac, NSTextAtachment images may look blurry because they're not aligned to the pixel grid. This can be fixed by using a custom NSTextAttachmentCell.
     /// However when an equation image is too wide to fit it should be scaled down, and the custom cell prevents that.
     /// When the image is scaled down it's not pixel perfect anymore anyway so just don't use the custom cell then.
+    ///
+    /// Set from `adjustBounds()` on every bounds query, so the drawing mode is only changed when this value actually changes.
     var imageIsScaledDown: Bool = false
     {
         didSet {
-            if !imageIsScaledDown {
-                super.image = nil
-                var cell: PixelPerfectAttachmentCell!
-                MainActor.assumeIsolated { [internalImage] in
-                    cell = PixelPerfectAttachmentCell(imageCell: internalImage)
-                }
-                attachmentCell = cell
-            } else {
-                super.image = internalImage
-                attachmentCell = nil
+            if appliedImageIsScaledDown != imageIsScaledDown {
+                applyDrawingMode()
             }
+        }
+    }
+
+    /// The `imageIsScaledDown` value the current drawing mode was set up for; nil until first set up.
+    private var appliedImageIsScaledDown: Bool?
+
+    /// Draws the image either through the pixel perfect cell or, when scaled down, as a plain attachment image.
+    private func applyDrawingMode() {
+        // NSCell must be created on the main thread. Text layout normally happens there; if this is ever called
+        // from another thread (e.g. measuring text in the background), keep the current drawing mode instead of crashing.
+        // It gets applied on the next bounds query on the main thread, as appliedImageIsScaledDown stays different.
+        guard Thread.isMainThread else { return }
+        appliedImageIsScaledDown = imageIsScaledDown
+        if imageIsScaledDown {
+            super.image = internalImage
+            attachmentCell = nil
+        } else {
+            super.image = nil
+            var cell: PixelPerfectAttachmentCell!
+            MainActor.assumeIsolated { [internalImage] in
+                cell = PixelPerfectAttachmentCell(imageCell: internalImage)
+            }
+            attachmentCell = cell
         }
     }
     #else
@@ -412,6 +433,16 @@ public class PixelPerfectAttachmentCell: NSTextAttachmentCell {
     
     // No fancy corrections needed as long as cellBaselineOffset() is not called.
     var drawBaselineOffsetCorrection: CGFloat = 0
+
+    // With a custom cell, TextKit 1 asks the cell for its frame instead of calling the attachment's attachmentBounds(),
+    // so the scale-down check has to happen here as well. Otherwise, once an equation fits and gets this cell, it never
+    // scales down again when the view becomes narrower. (NSTextView switches to TextKit 1 e.g. when its layoutManager is accessed.)
+    // When the equation no longer fits, adjustBounds() replaces this cell with the plain, scalable attachment image.
+    public override func cellFrame(for textContainer: NSTextContainer, proposedLineFragment lineFrag: NSRect, glyphPosition position: NSPoint, characterIndex charIndex: Int) -> NSRect {
+        let frame = super.cellFrame(for: textContainer, proposedLineFragment: lineFrag, glyphPosition: position, characterIndex: charIndex)
+        guard let mathAttachment = attachment as? MathTextAttachment else { return frame }
+        return mathAttachment.adjustBounds(frame, lineFragment: lineFrag)
+    }
     
     // - Used for vertical adjustment.
     // - Rounds down the returned values, so no pixel precision on retina
@@ -423,9 +454,13 @@ public class PixelPerfectAttachmentCell: NSTextAttachmentCell {
         // If baseline offset and/or attachment height is not a rounded number, a correction is needed. Both are combined here.
         let correction = abs(baselineOffset.remainder(dividingBy: 1)) + abs(attachment?.bounds.size.height.remainder(dividingBy: 1) ?? 0)
 
-        MainActor.assumeIsolated {
-            // The two corrections combined may be 1, in that case the correction may be handled by this method instead of the draw() method.
-            drawBaselineOffsetCorrection = correction.remainder(dividingBy: 1)
+        // Drawing only happens on the main thread, so the correction is only needed there. Skip it (rather than crash)
+        // if this is ever called from another thread, e.g. when measuring text in the background.
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                // The two corrections combined may be 1, in that case the correction may be handled by this method instead of the draw() method.
+                drawBaselineOffsetCorrection = correction.remainder(dividingBy: 1)
+            }
         }
         return .init(x: 0, y: floor(baselineOffset) + floor(correction)) // Added manual floors so if the internal flooring behaviour changes in the future it won't break.
     }
