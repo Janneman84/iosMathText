@@ -8,11 +8,11 @@ iosMathText is a Swift Package (library only, no app target, no tests) that rend
 
 ## Build
 
-There is no test target. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) only verifies the package builds on all three platforms:
+There is no test target. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) only verifies that the package and the SwiftUI example build on all three platforms. Generic simulator destinations are used so no specific simulator needs to be installed:
 
 ```sh
-xcodebuild build-for-testing -scheme iosMathText -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=latest'
-xcodebuild build-for-testing -scheme iosMathText -destination 'platform=tvOS Simulator,name=Apple TV,OS=latest'
+xcodebuild build-for-testing -scheme iosMathText -destination 'generic/platform=iOS Simulator'
+xcodebuild build-for-testing -scheme iosMathText -destination 'generic/platform=tvOS Simulator'
 xcodebuild build-for-testing -scheme iosMathText -destination 'platform=macOS'
 ```
 
@@ -43,6 +43,8 @@ Most rendering code is `@MainActor` because a single shared `MTMathUILabel` is r
 ```sh
 xcodebuild build -project SwiftUIExample/SwiftUIExample.xcodeproj -scheme SwiftUIExample -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
 ```
+
+(or `generic/platform=iOS Simulator` / `generic/platform=tvOS Simulator`, as CI does).
 
 Don't open the example project and `Package.swift` in Xcode at the same time (Xcode refuses to open the same package twice).
 
