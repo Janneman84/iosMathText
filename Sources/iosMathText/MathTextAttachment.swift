@@ -28,10 +28,14 @@ internal typealias MTAppearance = NSAppearance
 
 
 class MathTextAttachment: NSTextAttachment {
-    
-#if canImport(UIKit)
+
+    /// One iosMath label reused for rendering every equation. All its properties are set on each render, and it's laid out
+    /// explicitly before drawing: iosMath only builds the display list in layoutSubviews/layout, so without that a reused
+    /// label would draw the previous equation (or this one at the previous position).
     @MainActor
     private static let mtMathUILabel = MTMathUILabel()
+
+#if canImport(UIKit)
     private var renderingMode: UIImage.RenderingMode = .alwaysTemplate
     private(set) var color: MTColor = .label
 #elseif canImport(AppKit)
@@ -338,17 +342,18 @@ class MathTextAttachment: NSTextAttachment {
     @MainActor
     private func renderMathLabelImage() -> MTImage? {
 
+        let label = Self.mtMathUILabel
         #if canImport(UIKit)
-        let label = renderingMode == .alwaysTemplate ? Self.mtMathUILabel : MTMathUILabel()
         if renderingMode == .alwaysOriginal {
             // Resolve dynamic colors (e.g. .label) for the view's appearance up front. UIKit draws a view with its own
-            // traits, and this freshly created label isn't in a window, so its traits don't reliably reflect an override
+            // traits, and this label isn't in a window, so its traits don't reliably reflect the view's appearance
             // (it rendered dark-mode equations in light-mode colors when the window was dark from the start).
             label.textColor = appearance.map { color.resolvedColor(with: $0) } ?? color
+        } else {
+            label.textColor = .black // template images only use the alpha channel; the system tints them when drawing
         }
         label.contentScaleFactor = scale
         #elseif canImport(AppKit)
-        let label = MTMathUILabel()
         label.textColor = color
         label.appearance = appearance // AppKit draws a view with its own effective appearance
         #endif
@@ -387,7 +392,11 @@ class MathTextAttachment: NSTextAttachment {
         )
 
         #if canImport(UIKit)
-        
+
+        // Build the display list for this equation and frame before drawing (see mtMathUILabel)
+        label.setNeedsLayout()
+        label.layoutIfNeeded()
+
         // render label to image
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
@@ -409,7 +418,9 @@ class MathTextAttachment: NSTextAttachment {
         .withRenderingMode(renderingMode)
         
         #elseif canImport(AppKit)
-        
+
+        // Build the display list for this equation and frame before drawing (see mtMathUILabel)
+        label.needsLayout = true
         label.layoutSubtreeIfNeeded()
         let size = label.bounds.size
         let baselineOffset = floor((label.displayList?.position.y ?? 0)*scale)/scale
