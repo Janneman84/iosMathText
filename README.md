@@ -26,7 +26,9 @@ If you select text with equations and copy/paste it in a text editor you will se
 
 First install this package through SPM using the Github url `https://github.com/Janneman84/iosMathText`. Make sure the library is linked to the target.
 
-Then all you have to do is add `import iosMathText` and `import iosMath` and you should be able to access `MathText` and `MathLabel`.
+Then all you have to do is add `import iosMathText` and `import iosMath` and you should be able to access `MathTextView` and `MathLabel`.
+
+Requires Xcode 16 or later. Supports iOS 13, tvOS 13 and macOS 10.15 and up.
 
 ## Usage example
 
@@ -68,6 +70,19 @@ So `It costs $5 or $10` stays plain text, and in `Pay $5, solve $x^2$` only `$x^
 
 > **Changed:** earlier versions also treated `$ x $` (with spaces just inside the dollar signs) and `$x$5` as math. Remove those spaces, or use `\( x \)`.
 
+### Colors and dark mode
+Equations take the color and font size of the surrounding text. They follow light and dark mode automatically, also for a view or window that overrides it (`overrideUserInterfaceStyle` on iOS/tvOS, `appearance` on macOS).
+
+You can color parts of an equation with `\color`, using a hex color: `\color{#FF0000}{x} + y`. Named colors such as `\color{red}` aren't supported by iosMath; the equation is then shown as plain LaTeX text.
+
+### Image cache
+Each equation is rendered to an image once and then reused: the same equation with the same font, size and color isn't rendered again, e.g. in reused table cells or when the text is set again. The cache is shared by all views, limited to 32 MB by default, and emptied automatically by the system under memory pressure. You can change the limit or empty it:
+
+```swift
+MathImageCache.costLimit = 64 * 1024 * 1024 // bytes
+MathImageCache.removeAll() // e.g. after registering a custom math font under an existing name
+```
+
 ### Preparsing for e.g. Markdown parsers
 Other parsers may break LaTeX codes inside your string. To prevent this you may call `preparseMath()` on the (attributed) string. This will base64 encode the LaTeX codes in the string to keep them save. The iosMathText parser will decode this automatically.
 
@@ -81,10 +96,10 @@ let parsedAttributedString = mdParser.parse(preparsedString)
 iosMathTextView.attributedText = parsedAttributedString
 ```
 
-So first preparse, then parse, then set to `MathTextView`/`MathTextLabel`.
+So first preparse, then parse, then set to `MathTextView`/`MathLabel`.
 
 ## SwiftUI
-SwiftUI doesn't support `NSTextAttachment`s (yet) so you'll need to use `UIViewRepresentable` to implement either `MathLabel` or `MathTextView` in your app. You can ask an LLM how to do this.
+SwiftUI doesn't support `NSTextAttachment`s (yet) so you'll need to use `UIViewRepresentable` (or `NSViewRepresentable` on macOS) to implement either `MathLabel` or `MathTextView` in your app. The [SwiftUI example app](SwiftUIExample/) shows how: see [MathTextEditor.swift](SwiftUIExample/SwiftUIExample/MathTextEditor.swift), which bridges `MathTextView` on iOS, tvOS and macOS. Its header comment lists what a bridge needs to take into account.
 
 ## MathLabel vs. MathTextView
 In UIKit text is typically displayed using either UILabel or UITextView. For AppKit (macOS) this is NSTextView and NSTextField. This package subclasses these classes.
@@ -111,6 +126,12 @@ To prevent this, pin the label's width (e.g. its leading and trailing edges), or
 ```swift
 mathLabel.preferredMaxLayoutWidth = 300 // the width the text should wrap at
 ```
+
+## Upgrading
+Changes that may need your attention when upgrading from an earlier version:
+- `MTAppearanceObserver` has been removed. `MathLabel` and `MathTextView` now follow their own light/dark appearance, so you no longer need to call `MTAppearanceObserver.shared.start()`. Remove that call.
+- Inline math between single dollar signs follows stricter rules, see [Dollar signs](#dollar-signs).
+- Xcode 16 or later is required.
 
 ## Future
 I'll keep working on performance improvements, api updates, extra compatibility and new features. Let me know what you would like to see next.
