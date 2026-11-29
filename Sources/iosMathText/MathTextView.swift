@@ -240,18 +240,14 @@ open class MathTextView: UITextView, UIGestureRecognizerDelegate  {
         guard updateScheduled else { return }
         updateScheduled = false
         let scale = traitCollection.displayScale
-        if let attributedString = attributedText?.updateMath(
+        // Update in place rather than reassigning attributedText: that re-laid out the whole text and lost the selection.
+        textStorage.updateMathInPlace(
             pixelDensity: scale,
             mathFontName: mathFontName,
             mathFontScaleInline: mathFontScaleInline,
             mathFontScaleDisplay: mathFontScaleDisplay,
             appearance: traitCollection
-        ) {
-            super.attributedText = nil // when text doesn't change its attachments won't be updated, to force this set to nil first
-            super.textAlignment = desiredTextAlignment // just in case
-            super.attributedText = attributedString
-            //super.layoutIfNeeded() //unnecessary for now
-        }
+        )
     }
 
     

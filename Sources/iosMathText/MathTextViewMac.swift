@@ -171,19 +171,17 @@ open class MathTextView: NSTextView {
         prevScale = scale
         updateScheduled = false
         
-        if let attributedString = NSMutableAttributedString(attributedString: attributedString()).updateMath(
+        // Update in place rather than replacing the whole text: that re-laid out everything and lost the selection.
+        // Editing the text storage triggers parsing (textStorageWillProcessMathEditing), which isn't wanted here.
+        ignoreAttributedStringSet = true
+        textStorage?.updateMathInPlace(
             pixelDensity: scale,
             mathFontName: mathFontName,
             mathFontScaleInline: mathFontScaleInline,
             mathFontScaleDisplay: mathFontScaleDisplay,
-//            fallbackFontSize: font.pointSize,
-//            fallbackColor: textColor
             appearance: effectiveAppearance
-        ) {
-            ignoreAttributedStringSet = true
-            textStorage?.setAttributedString(attributedString)
-            ignoreAttributedStringSet = false
-        }
+        )
+        ignoreAttributedStringSet = false
     }
     
     // used for in case self.window.makeFirstResponder() is called programmatically

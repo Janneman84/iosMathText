@@ -155,10 +155,34 @@ extension NSAttributedString {
         // and equations with baked-in colors are re-rendered when it changes (e.g. light → dark).
         appearance: MTAppearance? = nil
     ) -> NSAttributedString? {
-        var updated = false
-        var attributedString: NSMutableAttributedString?
-        // Enumerate in reverse so replacing a failed attachment with its (longer) LaTeX text
-        // doesn't shift the ranges of attachments that are still to be processed.
+        let result = renderMathAttachments(pixelDensity: scale, mathFontName: mathFontName, mathFontScaleInline: mathFontScaleInline,
+                                           mathFontScaleDisplay: mathFontScaleDisplay, fallbackFontSize: fallbackFontSize,
+                                           fallbackColor: fallbackColor, appearance: appearance)
+        guard !result.changed.isEmpty else { return nil }
+        guard !result.failed.isEmpty else { return self }
+        // Copy once and apply all replacements (in reverse order, so earlier ranges stay valid)
+        let attributedString = NSMutableAttributedString(attributedString: self)
+        for failure in result.failed {
+            attributedString.replaceCharacters(in: failure.range, with: failure.text)
+        }
+        return attributedString
+    }
+
+    /// Renders each equation's image for its surrounding font size and color (the attachments are updated in place).
+    /// - Returns: The ranges of equations whose image changed, and for equations iosMath couldn't parse, their range with the raw
+    ///   LaTeX text to show instead. Both are in descending order, so replacements can be applied one after another.
+    @MainActor
+    func renderMathAttachments(
+        pixelDensity scale: CGFloat,
+        mathFontName: String,
+        mathFontScaleInline: CGFloat,
+        mathFontScaleDisplay: CGFloat,
+        fallbackFontSize: CGFloat?,
+        fallbackColor: MTColor?,
+        appearance: MTAppearance?
+    ) -> (changed: [NSRange], failed: [(range: NSRange, text: NSAttributedString)]) {
+        var changed: [NSRange] = []
+        var failed: [(range: NSRange, text: NSAttributedString)] = []
         enumerateAttribute(.attachment, in: NSRange(location:0, length:length) , options: [.reverse]) { (value, range, pointer) in
             if let mathTextAttachment = value as? MathTextAttachment {
                 let color = attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? MTColor ?? (fallbackColor ?? .black)
@@ -166,22 +190,17 @@ extension NSAttributedString {
                 let fontSize = (attribute(.font, at: range.location, effectiveRange: nil) as? MTFont)?.pointSize ?? (fallbackFontSize ?? 12.0)
                 let mathFontSize = round(fontScale > 5 ? fontScale * scale : fontSize * fontScale * scale) / scale
                 if mathTextAttachment.update(font: mathFontName, fontSize: mathFontSize, color: color, scale: scale, appearance: appearance) {
-                    updated = true
+                    changed.append(range)
                 }
                 //in case of Latex parsing error just show as regular text:
                 if mathTextAttachment.image == nil {
                     var attrs = attributes(at: range.location, effectiveRange: nil)
                     attrs.removeValue(forKey: .attachment) // plain text now, don't keep treating it as an attachment
-                    let replacement = NSAttributedString(string: mathTextAttachment.latexWithTags, attributes: attrs)
-                    // Copy once and accumulate all replacements in it; copying `self` per failure would discard earlier ones.
-                    if attributedString == nil {
-                        attributedString = NSMutableAttributedString(attributedString: self)
-                    }
-                    attributedString!.replaceCharacters(in: range, with: replacement)
+                    failed.append((range, NSAttributedString(string: mathTextAttachment.latexWithTags, attributes: attrs)))
                 }
             }
         }
-        return updated ? (attributedString ?? self) : nil
+        return (changed, failed)
     }
     
     /// Makes sure all .display equations are centered. Setting textAlignment can mess this up.
@@ -324,4 +343,40 @@ extension NSAttributedString {
         return NSAttributedString(attributedString: mutableString)
     }
     
+}
+
+extension NSTextStorage {
+
+    /// Like `updateMath()`, but applies the result in place: only the ranges of equations whose image changed are marked as
+    /// edited (so only those get laid out and drawn again), and equations that failed to parse are replaced with their LaTeX.
+    /// Unlike reassigning the whole text, this keeps the text view's selection and scroll position.
+    /// - Returns: Whether anything changed.
+    @MainActor
+    @discardableResult
+    func updateMathInPlace(
+        pixelDensity scale: CGFloat,
+        mathFontName: String,
+        mathFontScaleInline: CGFloat,
+        mathFontScaleDisplay: CGFloat,
+        fallbackFontSize: CGFloat? = nil,
+        fallbackColor: MTColor? = nil,
+        appearance: MTAppearance? = nil
+    ) -> Bool {
+        let result = renderMathAttachments(pixelDensity: scale, mathFontName: mathFontName, mathFontScaleInline: mathFontScaleInline,
+                                           mathFontScaleDisplay: mathFontScaleDisplay, fallbackFontSize: fallbackFontSize,
+                                           fallbackColor: fallbackColor, appearance: appearance)
+        guard !result.changed.isEmpty else { return false }
+        let failedLocations = Set(result.failed.map { $0.range.location })
+        beginEditing()
+        // The attachments already hold their new images; tell the layout their ranges changed so they're measured and drawn again
+        for range in result.changed where !failedLocations.contains(range.location) {
+            edited(.editedAttributes, range: range, changeInLength: 0)
+        }
+        // Descending order, so earlier ranges stay valid
+        for failure in result.failed {
+            replaceCharacters(in: failure.range, with: failure.text)
+        }
+        endEditing()
+        return true
+    }
 }
