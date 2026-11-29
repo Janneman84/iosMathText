@@ -246,20 +246,9 @@ open class MathTextView: NSTextView {
             }
         }
         
-        // Step B: Scan for narrow no-break spaces (\u{202F})
-        let string = mutableAttributedText.string as NSString
-        var searchRange = NSRange(location: 0, length: string.length)
-        
-        while searchRange.location < string.length {
-            let foundRange = string.range(of: " ", options: [], range: searchRange)
-            if foundRange.location == NSNotFound { break }
-            
-            // Replace the space with an empty string to remove it
-            modifications.append((range: foundRange, replacement: NSAttributedString(string: "")))
-            
-            // Move the search range to the remaining part of the string
-            let nextLocation = foundRange.location + foundRange.length
-            searchRange = NSRange(location: nextLocation, length: string.length - nextLocation)
+        // Step B: Remove the narrow no-break spaces inserted by parseMath(), not ones from the original text
+        for spacerRange in mutableAttributedText.mathSpacerRanges() {
+            modifications.append((range: spacerRange, replacement: NSAttributedString(string: "")))
         }
         
         // 2. Sort all modifications by location in descending order (reversed)
@@ -355,12 +344,10 @@ open class MathTextView: NSTextView {
         // then include the selected images and add it all to the pasteboard.
         
         var image: NSImage?
-        var textAttachments = [(range: NSRange, string: String)]()
         let mutableAttributedSubstring = NSMutableAttributedString(attributedString: textStorage!.attributedSubstring(from: selectedRange))
         
         mutableAttributedSubstring.enumerateAttribute(.attachment, in: NSRange(0..<mutableAttributedSubstring.length) , options: []) { (value, range, pointer) in
             if let textAttachment = value as? MathTextAttachment {
-                textAttachments.append((range, textAttachment.latexWithTags))
                 // only when a single equation is selected, copy its image to pasteboard
                 if selectedRange.length == 1 {
                     image = textAttachment.image
@@ -368,10 +355,8 @@ open class MathTextView: NSTextView {
             }
         }
         
-        for attachment in textAttachments.reversed() {
-            mutableAttributedSubstring.replaceCharacters(in: attachment.range, with: attachment.string)
-        }
-        let finalString = mutableAttributedSubstring.string.replacingOccurrences(of: " ", with: "") // remove narrow no-break space used to fix a glitch
+        // Replace attachments with their LaTeX and remove the spaces inserted by parseMath()
+        let finalString = mutableAttributedSubstring.replaceAttachmentsWithLatex().string
 
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()

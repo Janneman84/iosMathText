@@ -273,20 +273,9 @@ open class MathTextView: UITextView, UIGestureRecognizerDelegate  {
             }
         }
         
-        // Step B: Scan for narrow no-break spaces (\u{202F})
-        let string = mutableAttributedText.string as NSString
-        var searchRange = NSRange(location: 0, length: string.length)
-        
-        while searchRange.location < string.length {
-            let foundRange = string.range(of: " ", options: [], range: searchRange)
-            if foundRange.location == NSNotFound { break }
-            
-            // Replace the space with an empty string to remove it
-            modifications.append((range: foundRange, replacement: NSAttributedString(string: "")))
-            
-            // Move the search range to the remaining part of the string
-            let nextLocation = foundRange.location + foundRange.length
-            searchRange = NSRange(location: nextLocation, length: string.length - nextLocation)
+        // Step B: Remove the narrow no-break spaces inserted by parseMath(), not ones from the original text
+        for spacerRange in mutableAttributedText.mathSpacerRanges() {
+            modifications.append((range: spacerRange, replacement: NSAttributedString(string: "")))
         }
         
         // 2. Sort all modifications by location in descending order (reversed)

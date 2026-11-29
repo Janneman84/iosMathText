@@ -7,7 +7,32 @@
 
 import iosMath
 
+extension NSAttributedString.Key {
+    /// Marks the narrow no-break space (U+202F) that `parseMath()` inserts after an equation followed by a newline.
+    /// Only spaces carrying this attribute are removed when converting back to LaTeX, so U+202F characters
+    /// that are part of the original text (French punctuation, number/time formatting) are preserved.
+    static let mathSpacer = NSAttributedString.Key("iosMathText.mathSpacer")
+}
+
 extension NSAttributedString {
+
+    /// The narrow no-break space inserted after an equation to work around a layout glitch.
+    static let mathSpacerCharacter: unichar = 0x202F
+
+    /// Ranges of the narrow no-break spaces inserted by `parseMath()`, in ascending order.
+    /// Only U+202F characters carrying the `.mathSpacer` attribute are returned, so other text
+    /// that happens to inherit the attribute is never removed.
+    func mathSpacerRanges() -> [NSRange] {
+        var ranges = [NSRange]()
+        let string = self.string as NSString
+        enumerateAttribute(.mathSpacer, in: NSRange(location: 0, length: length), options: []) { value, range, _ in
+            guard value != nil else { return }
+            for location in range.location..<NSMaxRange(range) where string.character(at: location) == Self.mathSpacerCharacter {
+                ranges.append(NSRange(location: location, length: 1))
+            }
+        }
+        return ranges
+    }
 
     /**
      Checks for LaTeX math tags in the text and replaces them with LaTeX styled inline images of the containing equations. The equation font size will be relative to its surrounding text.
@@ -93,10 +118,14 @@ extension NSAttributedString {
             
             let replacement = NSMutableAttributedString(attachment: attachment)
             if addNarrowSpace {
-                replacement.append(NSAttributedString(string: " ")) // narrow no-break space
+                replacement.append(NSAttributedString(string: String(utf16CodeUnits: [Self.mathSpacerCharacter], count: 1)))
             }
             
             replacement.addAttributes(attrs, range: NSRange(location: 0, length: replacement.length))
+            if addNarrowSpace {
+                // Tag the inserted space so only this one gets removed again in replaceAttachmentsWithLatex()
+                replacement.addAttribute(.mathSpacer, value: true, range: NSRange(location: replacement.length - 1, length: 1))
+            }
             tempMutableString.replaceCharacters(in: range, with: replacement)
         }
         return tempMutableString
@@ -166,21 +195,25 @@ extension NSAttributedString {
     /// Revert to original string by finding text attachments and replace them with their LaTeX strings
     func replaceAttachmentsWithLatex() -> NSMutableAttributedString {
         
-        var textAttachments = [(range: NSRange, string: String)]()
+        var modifications = [(range: NSRange, string: String)]()
         let mutableAttributedSubstring = NSMutableAttributedString(attributedString: self)
-        
+
         mutableAttributedSubstring.enumerateAttribute(.attachment, in: NSRange(0..<mutableAttributedSubstring.length) , options: []) { (value, range, pointer) in
             if let textAttachment = value as? MathTextAttachment {
-                textAttachments.append((range, textAttachment.latexWithTags))
+                modifications.append((range, textAttachment.latexWithTags))
             }
         }
-        
-        for attachment in textAttachments.reversed() {
-            mutableAttributedSubstring.replaceCharacters(in: attachment.range, with: attachment.string)
-        }
 
-        let range = NSRange(location: 0, length: mutableAttributedSubstring.length)
-        mutableAttributedSubstring.mutableString.replaceOccurrences(of: " ", with: "", options: [], range: range) // remove narrow no-break space used to fix a glitch
+        // Remove only the narrow no-break spaces inserted by parseMath(), not ones from the original text
+        for spacerRange in mutableAttributedSubstring.mathSpacerRanges() {
+            modifications.append((spacerRange, ""))
+        }
+        
+        // Apply back to front so earlier ranges stay valid
+        modifications.sort { $0.range.location > $1.range.location }
+        for modification in modifications {
+            mutableAttributedSubstring.replaceCharacters(in: modification.range, with: modification.string)
+        }
 
         return mutableAttributedSubstring
     }
