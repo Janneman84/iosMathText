@@ -288,7 +288,7 @@ class MathTextAttachment: NSTextAttachment {
             top:    inset,
             left:   inset,
             bottom: inset*2,
-            right:  inset,
+            right:  inset
         )
         
         // this getter is pretty heavy actually
