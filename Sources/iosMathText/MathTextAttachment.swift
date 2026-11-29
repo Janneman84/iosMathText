@@ -105,6 +105,32 @@ class MathTextAttachment: NSTextAttachment {
         return updateImage
     }
 
+    /// Returns a new attachment with the same LaTeX, settings and image.
+    ///
+    /// Attachments are reference types and get rendered per view (font size, color, scale), so two views must never
+    /// share one: updating it for one view would change the image shown in the other. `parseMath()` uses this to give
+    /// each view its own copies of attachments that come in through an attributed string, e.g. `b.attributedText = a.attributedText`.
+    /// The image is shared rather than re-rendered, which is safe because rendered images are never mutated, only replaced.
+    /// If the receiving view uses the same settings, `update()` finds nothing changed and doesn't render again.
+    @MainActor
+    func copyForNewOwner() -> MathTextAttachment {
+        let copy = MathTextAttachment()
+        if #available(iOS 15.0, tvOS 15.0, macOS 12.0, *) {
+            copy.allowsTextAttachmentView = allowsTextAttachmentView
+        }
+        // Sets LaTeX, tags and mode, and registers the same notification observers as the original
+        _ = copy.update(latex: latex, substring: latexWithTags, mode: mode, updateImage: false)
+        copy.font = font
+        copy.fontSize = fontSize
+        copy.scale = scale
+        copy.color = color
+        copy.image = image
+        #if canImport(AppKit)
+        copy.bounds = bounds // set alongside the image in createMathLabelImage()
+        #endif
+        return copy
+    }
+
     #if canImport(AppKit)
     private var internalImage: MTImage?
     

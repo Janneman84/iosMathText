@@ -50,16 +50,26 @@ extension NSAttributedString {
     ) -> NSAttributedString {
        
         let totalLength = self.length
-        guard totalLength > 0,
-              let matches =
+        guard totalLength > 0 else { return self }
+
+        let tempMutableString = NSMutableAttributedString(attributedString: self)
+
+        // Copying an attributed string doesn't copy its attachments. Replace math attachments that are already in the
+        // string (e.g. from `b.attributedText = a.attributedText`) with copies, so this view never updates
+        // an attachment that another view is still showing. Only attributes change, so all ranges stay valid.
+        tempMutableString.enumerateAttribute(.attachment, in: NSRange(location: 0, length: totalLength), options: []) { value, range, _ in
+            if let attachment = value as? MathTextAttachment {
+                tempMutableString.addAttribute(.attachment, value: attachment.copyForNewOwner(), range: range)
+            }
+        }
+
+        guard let matches =
                 (ignore$ ? NSMutableAttributedString.parseLatexRegexIgnore$ : NSMutableAttributedString.parseLatexRegex)?
                 .matches(in: self.string, options: [], range: NSRange(location: 0, length: totalLength)),
               !matches.isEmpty else {
-            return self
+            return tempMutableString
         }
 
-        let tempMutableString = NSMutableAttributedString(attributedString: self)
-        
         // Cache the Swift String and its UTF16 view for fast access outside the loop
         let swiftString = self.string
 
@@ -195,18 +205,21 @@ extension NSAttributedString {
     /// Revert to original string by finding text attachments and replace them with their LaTeX strings
     func replaceAttachmentsWithLatex() -> NSMutableAttributedString {
         
-        var modifications = [(range: NSRange, string: String)]()
+        var modifications = [(range: NSRange, string: NSAttributedString)]()
         let mutableAttributedSubstring = NSMutableAttributedString(attributedString: self)
 
-        mutableAttributedSubstring.enumerateAttribute(.attachment, in: NSRange(0..<mutableAttributedSubstring.length) , options: []) { (value, range, pointer) in
-            if let textAttachment = value as? MathTextAttachment {
-                modifications.append((range, textAttachment.latexWithTags))
+        mutableAttributedSubstring.enumerateAttributes(in: NSRange(0..<mutableAttributedSubstring.length) , options: []) { (attributes, range, pointer) in
+            if let textAttachment = attributes[.attachment] as? MathTextAttachment {
+                // Keep the surrounding formatting, but the LaTeX is plain text now, not an attachment
+                var textAttributes = attributes
+                textAttributes.removeValue(forKey: .attachment)
+                modifications.append((range, NSAttributedString(string: textAttachment.latexWithTags, attributes: textAttributes)))
             }
         }
 
         // Remove only the narrow no-break spaces inserted by parseMath(), not ones from the original text
         for spacerRange in mutableAttributedSubstring.mathSpacerRanges() {
-            modifications.append((spacerRange, ""))
+            modifications.append((spacerRange, NSAttributedString()))
         }
         
         // Apply back to front so earlier ranges stay valid
