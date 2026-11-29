@@ -389,8 +389,9 @@ open class MathTextView: UITextView, UIGestureRecognizerDelegate  {
             }
         }
 
-        items.insert(["public.utf8-plain-text" : mutableAttributedSubstring.replaceAttachmentsWithLatex()], at: 0)
-        UIPasteboard.general.items = items
+        // Must be a String: an attributed string isn't a valid property list type for plain text, and UIPasteboard throws
+        items.insert(["public.utf8-plain-text" : mutableAttributedSubstring.replaceAttachmentsWithLatex().string], at: 0)
+        MathPasteboardObserver.shared.pasteboard.items = items // the general pasteboard (replaceable for testing)
 
     }
     #endif
