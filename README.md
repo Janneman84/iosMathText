@@ -103,6 +103,15 @@ Which to use?
 
 All these listed features can be turned on or off. Note that tvOS can't select/edit text. Only use `MathTextView` if you have a reason to, else stick to `MathLabel` for performance. Watch out that `numberOfLines` is 1 by default, you might want to set this to 0 for unlimited lines.
 
+### macOS: MathLabel width with display math
+Display math (`$$...$$` and `\[...\]`) is centred. When a multi-line `NSTextField` has a centred paragraph among other paragraphs and its `preferredMaxLayoutWidth` is 0, AppKit reports a huge intrinsic width (around 20,000 pt). This is AppKit behaviour that also happens with plain text, but display math triggers it in `MathLabel`. With Auto Layout the label may then try to become extremely wide, e.g. in an `NSStackView`.
+
+To prevent this, pin the label's width (e.g. its leading and trailing edges), or set `preferredMaxLayoutWidth`:
+
+```swift
+mathLabel.preferredMaxLayoutWidth = 300 // the width the text should wrap at
+```
+
 ## Future
 I'll keep working on performance improvements, api updates, extra compatibility and new features. Let me know what you would like to see next.
 
