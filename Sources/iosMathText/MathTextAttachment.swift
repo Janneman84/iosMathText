@@ -81,8 +81,7 @@ class MathTextAttachment: NSTextAttachment {
         if let latex, self.latex != latex {
             self.latex = latex
             #if os(iOS)
-            NotificationCenter.default.removeObserver(self, name: UIPasteboard.changedNotification, object: nil)
-            NotificationCenter.default.addObserver(self, selector: #selector(pasteBoardChanged), name: UIPasteboard.changedNotification, object: nil)
+            MathPasteboardObserver.shared.register(self)
             #endif
             #if canImport(UIKit)
             renderingMode = latex.contains("color") ? .alwaysOriginal : .alwaysTemplate
@@ -396,24 +395,60 @@ class MathTextAttachment: NSTextAttachment {
         )
     }
 
-    // When copying an equation image by long pressing it, have its LaTeX code string also added to the pasteboard.
-    #if os(iOS)
-    @objc func pasteBoardChanged() {
-        if UIPasteboard.general.string == nil, // prevents infinite looping
-           let pbImage = UIPasteboard.general.image,
-           image?.baselineOffsetFromBottom != nil,
-           pbImage.baselineOffsetFromBottom != nil,
-           pbImage.size == image!.size,
-           Float(pbImage.baselineOffsetFromBottom!) == Float(image!.baselineOffsetFromBottom!) // the offset is abused for identification
-        {
-            var items: [String: Any] = [:]
-            items["public.utf8-plain-text"] = latexWithTags
-            items[pbImage.cgImage?.utType as? String ?? "public.png"] = pbImage
-            UIPasteboard.general.items = [items]
+}
+
+#if os(iOS)
+/// When copying an equation image by long pressing it, adds the equation's LaTeX string to the pasteboard as well.
+///
+/// One observer for all equations: previously every attachment observed the pasteboard itself, so each copy made
+/// every equation alive in the app read the pasteboard (and decode its image), e.g. ~0.9 s with 200 equations.
+/// Now the pasteboard is read at most once per change, and only while equations exist.
+@MainActor
+final class MathPasteboardObserver {
+
+    static let shared = MathPasteboardObserver()
+
+    /// The pasteboard to watch. Replaceable for testing.
+    var pasteboard: UIPasteboard = .general
+
+    /// Equations that may have been copied. Weak, so attachments are removed automatically when they're freed.
+    private let attachments = NSHashTable<MathTextAttachment>.weakObjects()
+
+    private init() {
+        NotificationCenter.default.addObserver(forName: UIPasteboard.changedNotification, object: nil, queue: .main) { notification in
+            let changedPasteboardName = (notification.object as? UIPasteboard)?.name
+            MainActor.assumeIsolated {
+                MathPasteboardObserver.shared.pasteboardChanged(changedPasteboardName)
+            }
         }
     }
-    #endif
+
+    func register(_ attachment: MathTextAttachment) {
+        attachments.add(attachment)
+    }
+
+    private func pasteboardChanged(_ changedPasteboardName: UIPasteboard.Name?) {
+        if let changedPasteboardName, changedPasteboardName != pasteboard.name {
+            return // another pasteboard changed, e.g. a named one the app uses
+        }
+        let candidates = attachments.allObjects.filter { $0.image?.baselineOffsetFromBottom != nil }
+        guard !candidates.isEmpty,
+              pasteboard.string == nil, // prevents infinite looping, as the items written below include a string
+              let pbImage = pasteboard.image,
+              let pbOffset = pbImage.baselineOffsetFromBottom else { return }
+
+        // The baseline offset includes a small random nudge, which is abused to identify the equation the image came from
+        guard let match = candidates.first(where: {
+            $0.image!.size == pbImage.size && Float($0.image!.baselineOffsetFromBottom!) == Float(pbOffset)
+        }) else { return }
+
+        var items: [String: Any] = [:]
+        items["public.utf8-plain-text"] = match.latexWithTags
+        items[pbImage.cgImage?.utType as? String ?? "public.png"] = pbImage
+        pasteboard.items = [items]
+    }
 }
+#endif
 
 
 #if canImport(AppKit)
