@@ -359,10 +359,9 @@ class MathTextAttachment: NSTextAttachment {
         #endif
         
         label.mode = mode
-        label.fontSize = fontSize
-        let mtFont = MTFontManager.fontManager.font(withName: font, size: label.fontSize)
-        assert(mtFont != nil, "Invalid mathFont.name provided: \'\(font)\'. Import 'iosMath' to access consts that start with \'MTFontName\'.")
-        label.font = mtFont ?? label.font
+        // Only the font is set: iosMath's fontSize setter would make another copy of the font at that size, and its
+        // fontSize is otherwise only used by its own layoutSubviews positioning, which is done below instead.
+        label.font = Self.mathFont(named: font, size: fontSize) ?? label.font
         // label.backgroundColor = .systemTeal.withAlphaComponent(0.75)
         label.latex = latex
 
@@ -371,83 +370,94 @@ class MathTextAttachment: NSTextAttachment {
             print("iosMath error processing \"\(latex)\": \(label.error?.localizedDescription ?? "unknown")" )
             return nil
         }
-        
-        let inset = max(1/scale, round(label.fontSize * 0.025 * scale)/scale)
-        // you need at least a little bit of insets to prevent clipping
-        label.contentInsets = .init(
-            top:    inset,
-            left:   inset,
-            bottom: inset*2,
-            right:  inset
-        )
-        
-        // this getter is pretty heavy actually
-        let ics = label.intrinsicContentSize
-        label.frame = .init(
-            origin: .init(x: 0, y: 0),
-            size: .init(
-                width: ceil(ics.width*scale)/scale,
-                height: ceil(ics.height*scale)/scale
-            )
-        )
 
+        // Typeset once. iosMath builds the display list in layoutSubviews/layout. Previously intrinsicContentSize typeset the
+        // equation once more just to get its size, which made up about a third of the render time.
         #if canImport(UIKit)
-
-        // Build the display list for this equation and frame before drawing (see mtMathUILabel)
         label.setNeedsLayout()
         label.layoutIfNeeded()
+        #elseif canImport(AppKit)
+        label.needsLayout = true
+        label.layoutSubtreeIfNeeded()
+        #endif
+        guard let displayList = label.displayList else { return nil }
 
-        // render label to image
+        // Size and position the equation as iosMath's sizeThatFits() and layoutSubviews() would (left aligned), with the
+        // size rounded up to whole pixels. You need at least a little bit of insets to prevent clipping.
+        let inset = max(1/scale, round(fontSize * 0.025 * scale)/scale)
+        let (top, left, bottom, right) = (inset, inset, inset*2, inset)
+        let size = CGSize(
+            width: ceil((displayList.width + left + right)*scale)/scale,
+            height: ceil((displayList.ascent + displayList.descent + top + bottom)*scale)/scale
+        )
+        let contentHeight = max(displayList.ascent + displayList.descent, fontSize/2) // iosMath's minimum height
+        let centeredBaseline = (size.height - bottom - top - contentHeight)/2 + displayList.descent + bottom
+        #if canImport(UIKit)
+        // Put the baseline on a whole pixel, so the declared baseline offset is exact. This keeps equations aligned with the
+        // surrounding text as before, when layer.render(in:) drew the glyphs a pixel higher than iosMath positioned them.
+        displayList.position = CGPoint(x: left, y: round(centeredBaseline*scale)/scale)
+        #elseif canImport(AppKit)
+        displayList.position = CGPoint(x: left, y: centeredBaseline) // as cacheDisplay(in:to:) drew it before, pixel for pixel
+        #endif
+        let baselineOffset = floor(displayList.position.y*scale)/scale
+
+        // Draw the display list directly instead of the label (which would lay out, and so typeset, again)
+        #if canImport(UIKit)
+
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = false
         format.preferredRange = .standard // 8 bits per channel like the old image context; extended range would only add memory
-        let image = UIGraphicsImageRenderer(size: label.bounds.size, format: format).image { context in
-            label.layer.render(in: context.cgContext)
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            displayList.draw(context.cgContext)
         }
-        let baselineOffset = floor((label.displayList?.position.y ?? 0)*scale)/scale
         // Nudge fixes baseline sometimes being off a pixel.
         // Add some randomness for identification purposes when copying.
         let nudge = CGFloat.random(in: 0.445..<0.455)/scale
         guard let cgImage = image.cgImage else { return nil }
         return UIImage(
-            cgImage: cgImage,
+            cgImage: cgImage, // drawn in iosMath's (Core Text) coordinates, hence .downMirrored
             scale: scale,
             orientation: .downMirrored)
         .withBaselineOffset(fromBottom: baselineOffset + nudge)
         .withRenderingMode(renderingMode)
-        
+
         #elseif canImport(AppKit)
 
-        // Build the display list for this equation and frame before drawing (see mtMathUILabel)
-        label.needsLayout = true
-        label.layoutSubtreeIfNeeded()
-        let size = label.bounds.size
-        let baselineOffset = floor((label.displayList?.position.y ?? 0)*scale)/scale
         self.bounds = .init(x: 0, y: 0-baselineOffset, width: size.width, height: size.height)
 
-        guard let bitmapRep = label.bitmapImageRepForCachingDisplay(in: label.bounds) else {
+        // A bitmap with the same pixel density cacheDisplay(in:to:) used before
+        label.frame = CGRect(origin: .zero, size: size)
+        guard let bitmapRep = label.bitmapImageRepForCachingDisplay(in: label.bounds),
+              let context = NSGraphicsContext(bitmapImageRep: bitmapRep) else {
             return nil
         }
-        bitmapRep.size = label.bounds.size
-        
-        // This code draws a background color, useful for testing
-        /*
+        bitmapRep.size = size
         NSGraphicsContext.saveGraphicsState()
-        if let context = NSGraphicsContext(bitmapImageRep: bitmapRep) {
-            NSGraphicsContext.current = context
-            NSColor.systemOrange.setFill()
-            label.bounds.fill()
-        }
+        NSGraphicsContext.current = context
+        // context.cgContext.setFillColor(NSColor.systemOrange.cgColor); context.cgContext.fill(CGRect(origin: .zero, size: size)) // background, useful for testing
+        displayList.draw(context.cgContext) // MTMathUILabel isn't flipped, so neither is this
         NSGraphicsContext.restoreGraphicsState()
-         */
-        
-        label.cacheDisplay(in: label.bounds, to: bitmapRep)
-        let image = NSImage(size: label.bounds.size)
+        let image = NSImage(size: size)
         image.addRepresentation(bitmapRep)
         return image
-        
+
         #endif
+    }
+
+    /// Math fonts by name and size. iosMath's font manager creates a new copy of the font on every lookup.
+    @MainActor static var mathFonts: [String: iosMath.MTFont] = [:]
+
+    @MainActor
+    private static func mathFont(named name: String, size: CGFloat) -> iosMath.MTFont? {
+        let key = "\(name)|\(size)"
+        if let cached = mathFonts[key] {
+            return cached
+        }
+        let mtFont = MTFontManager.fontManager.font(withName: name, size: size)
+        assert(mtFont != nil, "Invalid mathFont.name provided: \'\(name)\'. Import 'iosMath' to access consts that start with \'MTFontName\'.")
+        mathFonts[key] = mtFont
+        return mtFont
     }
 
     @available(iOS 15.0, tvOS 15.0, macOS 12.0, *) // fallback for older iOS below
@@ -507,10 +517,11 @@ public enum MathImageCache {
         set { MathTextAttachment.imageCache.totalCostLimit = newValue }
     }
 
-    /// Removes all cached images and remembered parse failures, e.g. after registering a custom math font under an existing name.
+    /// Removes all cached images, fonts and remembered parse failures, e.g. after registering a custom math font under an existing name.
     public static func removeAll() {
         MathTextAttachment.imageCache.removeAllObjects()
         MathTextAttachment.failedLatex.removeAll()
+        MathTextAttachment.mathFonts.removeAll()
     }
 }
 
