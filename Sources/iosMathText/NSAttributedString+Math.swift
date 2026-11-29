@@ -115,7 +115,9 @@ extension NSAttributedString {
     ) -> NSAttributedString? {
         var updated = false
         var attributedString: NSMutableAttributedString?
-        enumerateAttribute(.attachment, in: NSRange(location:0, length:length) , options: []) { (value, range, pointer) in
+        // Enumerate in reverse so replacing a failed attachment with its (longer) LaTeX text
+        // doesn't shift the ranges of attachments that are still to be processed.
+        enumerateAttribute(.attachment, in: NSRange(location:0, length:length) , options: [.reverse]) { (value, range, pointer) in
             if let mathTextAttachment = value as? MathTextAttachment {
                 let color = attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? MTColor ?? (fallbackColor ?? .black)
                 let fontScale = mathTextAttachment.mode == .display ? mathFontScaleDisplay : mathFontScaleInline
@@ -126,10 +128,14 @@ extension NSAttributedString {
                 }
                 //in case of Latex parsing error just show as regular text:
                 if mathTextAttachment.image == nil {
-                    let attrs = attributes(at: range.location, effectiveRange: nil)
+                    var attrs = attributes(at: range.location, effectiveRange: nil)
+                    attrs.removeValue(forKey: .attachment) // plain text now, don't keep treating it as an attachment
                     let replacement = NSAttributedString(string: mathTextAttachment.latexWithTags, attributes: attrs)
-                    attributedString = NSMutableAttributedString(attributedString: self)
-                    attributedString?.replaceCharacters(in: range, with: replacement)
+                    // Copy once and accumulate all replacements in it; copying `self` per failure would discard earlier ones.
+                    if attributedString == nil {
+                        attributedString = NSMutableAttributedString(attributedString: self)
+                    }
+                    attributedString!.replaceCharacters(in: range, with: replacement)
                 }
             }
         }
