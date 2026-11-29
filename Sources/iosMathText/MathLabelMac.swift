@@ -176,6 +176,18 @@ open class MathLabel: NSTextField {
         
     // MARK: - Method overrides
 
+    // Re-render when this view's own effective appearance changes (light/dark, high contrast), which also covers
+    // windows/views with an appearance override, and when moving to a screen with a different pixel density.
+    open override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        scheduleUpdateMath()
+    }
+
+    open override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        scheduleUpdateMath()
+    }
+
     // This makes sure after calling layoutSubtreeIfNeeded() the frame gets updated instantly/correctly.
     open override func layoutSubtreeIfNeeded() {
         updateMath()
@@ -209,7 +221,8 @@ open class MathLabel: NSTextField {
             mathFontScaleInline: mathFontScaleInline,
             mathFontScaleDisplay: mathFontScaleDisplay,
             fallbackFontSize: font.pointSize,
-            fallbackColor: textColor
+            fallbackColor: textColor,
+            appearance: effectiveAppearance
         ) {
             // when text doesn't change its attachments won't be updated, to force this empty it first
             super.attributedStringValue = NSAttributedString(string: "")

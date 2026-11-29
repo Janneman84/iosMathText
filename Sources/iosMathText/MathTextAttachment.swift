@@ -12,11 +12,15 @@ import UIKit
 internal typealias MTColor = UIColor
 internal typealias MTFont = UIFont
 internal typealias MTImage = UIImage
+/// The view's appearance (light/dark, contrast) that colors are resolved against when rendering an equation.
+internal typealias MTAppearance = UITraitCollection
 #elseif canImport(AppKit)
 import AppKit
 internal typealias MTColor = NSColor
 internal typealias MTFont = NSFont
 internal typealias MTImage = NSImage
+/// The view's appearance (light/dark, contrast) that colors are resolved against when rendering an equation.
+internal typealias MTAppearance = NSAppearance
 #else
 // Fallback for environments without UI frameworks (like Linux)
 #error("Unsupported platform: requires UIKit or AppKit")
@@ -33,7 +37,29 @@ class MathTextAttachment: NSTextAttachment {
 #elseif canImport(AppKit)
     private(set) var color: MTColor = .labelColor
 #endif
-    fileprivate static let appearanceChangeNotification = Notification.Name("_UIScreenDefaultTraitCollectionDidChangeNotification")
+
+    /// Appearance of the view the image was last rendered for. Dynamic colors (e.g. `.label`) are resolved against it.
+    private var appearance: MTAppearance?
+    /// Identifies the rendered appearance, so a change (e.g. light → dark) can be detected even though the color object stays the same.
+    private(set) var appearanceKey: String = ""
+
+    private static func appearanceKey(for appearance: MTAppearance) -> String {
+        #if canImport(UIKit)
+        return "\(appearance.userInterfaceStyle.rawValue)-\(appearance.accessibilityContrast.rawValue)"
+        #elseif canImport(AppKit)
+        return appearance.name.rawValue
+        #endif
+    }
+
+    /// Whether the rendered image has colors baked in, so it must be re-rendered when the appearance changes.
+    /// On iOS/tvOS equations without `\color` are template images that the system tints when drawing, so they don't.
+    private var imageDependsOnAppearance: Bool {
+        #if canImport(UIKit)
+        return renderingMode == .alwaysOriginal
+        #elseif canImport(AppKit)
+        return true
+        #endif
+    }
 
     private(set) var latex: String = ""
     private(set) var latexWithTags: String = "" // LaTeX + open/close tags
@@ -44,7 +70,7 @@ class MathTextAttachment: NSTextAttachment {
     private(set) var mode: MTMathUILabelMode = .text
     
     @MainActor
-    func update(latex: String? = nil, substring: String? = nil, font: String? = nil, fontSize: CGFloat? = nil, color: MTColor? = nil, scale: CGFloat? = nil, mode: MTMathUILabelMode? = nil, updateImage: Bool = true) -> Bool {
+    func update(latex: String? = nil, substring: String? = nil, font: String? = nil, fontSize: CGFloat? = nil, color: MTColor? = nil, scale: CGFloat? = nil, mode: MTMathUILabelMode? = nil, appearance: MTAppearance? = nil, updateImage: Bool = true) -> Bool {
 
         let dontUpdateImage = !updateImage
         var updateImage = image == nil
@@ -54,20 +80,12 @@ class MathTextAttachment: NSTextAttachment {
         }
         if let latex, self.latex != latex {
             self.latex = latex
-            NotificationCenter.default.removeObserver(self, name: Self.appearanceChangeNotification, object: nil)
             #if os(iOS)
             NotificationCenter.default.removeObserver(self, name: UIPasteboard.changedNotification, object: nil)
             NotificationCenter.default.addObserver(self, selector: #selector(pasteBoardChanged), name: UIPasteboard.changedNotification, object: nil)
             #endif
             #if canImport(UIKit)
-            if latex.contains("color") {
-                renderingMode = .alwaysOriginal
-                NotificationCenter.default.addObserver(self, selector: #selector(appearanceChanged), name: Self.appearanceChangeNotification, object: nil)
-            } else {
-                renderingMode = .alwaysTemplate
-            }
-            #elseif canImport(AppKit)
-                NotificationCenter.default.addObserver(self, selector: #selector(appearanceChanged), name: Self.appearanceChangeNotification, object: nil)
+            renderingMode = latex.contains("color") ? .alwaysOriginal : .alwaysTemplate
             #endif
             updateImage = true
         }
@@ -97,7 +115,18 @@ class MathTextAttachment: NSTextAttachment {
             updateImage = true
             #endif
         }
-        
+        // Appearance changes (e.g. light → dark) are handled by the views, which pass their own appearance here.
+        if let appearance {
+            let key = Self.appearanceKey(for: appearance)
+            self.appearance = appearance
+            if self.appearanceKey != key {
+                self.appearanceKey = key
+                if imageDependsOnAppearance {
+                    updateImage = true
+                }
+            }
+        }
+
         if updateImage && !dontUpdateImage {
             image = createMathLabelImage() ?? image
         }
@@ -124,6 +153,8 @@ class MathTextAttachment: NSTextAttachment {
         copy.fontSize = fontSize
         copy.scale = scale
         copy.color = color
+        copy.appearance = appearance
+        copy.appearanceKey = appearanceKey
         copy.image = image
         #if canImport(AppKit)
         copy.bounds = bounds // set alongside the image in createMathLabelImage()
@@ -169,24 +200,49 @@ class MathTextAttachment: NSTextAttachment {
     var imageIsScaledDown: Bool = false // unused on iOS
     #endif
     
-    @MainActor
-    @objc func appearanceChanged() {
-        image = createMathLabelImage() ?? image
-    }
-    
+    /// Renders the image with dynamic colors (e.g. `.label`) resolved against the view's appearance rather than
+    /// whatever appearance happens to be current, so it's correct for views/windows that override light/dark mode.
     @MainActor
     private func createMathLabelImage() -> MTImage? {
+        guard let appearance, imageDependsOnAppearance else {
+            return renderMathLabelImage()
+        }
+        var result: MTImage?
+        #if canImport(UIKit)
+        appearance.performAsCurrent {
+            result = renderMathLabelImage()
+        }
+        #elseif canImport(AppKit)
+        if #available(macOS 11.0, *) {
+            appearance.performAsCurrentDrawingAppearance {
+                result = renderMathLabelImage()
+            }
+        } else {
+            let previous = NSAppearance.current
+            NSAppearance.current = appearance
+            result = renderMathLabelImage()
+            NSAppearance.current = previous
+        }
+        #endif
+        return result
+    }
+
+    @MainActor
+    private func renderMathLabelImage() -> MTImage? {
 
         #if canImport(UIKit)
         let label = renderingMode == .alwaysTemplate ? Self.mtMathUILabel : MTMathUILabel()
         if renderingMode == .alwaysOriginal {
             label.textColor = color
+            if let appearance {
+                label.overrideUserInterfaceStyle = appearance.userInterfaceStyle // UIKit draws a view with its own traits
+            }
         }
         label.contentScaleFactor = scale
         #elseif canImport(AppKit)
         let label = MTMathUILabel()
         label.textColor = color
-        MTAppearanceObserver.shared.start()
+        label.appearance = appearance // AppKit draws a view with its own effective appearance
         #endif
         
         label.mode = mode
@@ -334,55 +390,6 @@ class MathTextAttachment: NSTextAttachment {
 
 
 #if canImport(AppKit)
-
-/// A thread-safe observer that converts system appearance updates into standard notifications.
-/// This is used to detect the app from changing to dark/light mode in macOS and updating the equation images accordingly.
-@MainActor
-public final class MTAppearanceObserver {
-
-    public static let shared = MTAppearanceObserver()
-
-    private var observation: NSKeyValueObservation?
-    private var launchObserver: NSObjectProtocol?
-
-    private init() {
-        startObservingIfPossible()
-        if observation == nil {
-            // NSApp doesn't exist yet, e.g. when called from a SwiftUI App's init(). Start once the app finished launching.
-            launchObserver = NotificationCenter.default.addObserver(
-                forName: NSApplication.didFinishLaunchingNotification,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.startObservingIfPossible()
-                }
-            }
-        }
-    }
-
-    private func startObservingIfPossible() {
-        guard observation == nil, let app = NSApp else { return }
-
-        // Safely hook into the application's appearance lifecycle on the MainActor
-        observation = app.observe(\.effectiveAppearance, options: [.new]) { _, _ in
-            NotificationCenter.default.post(
-                name: MathTextAttachment.appearanceChangeNotification,
-                object: nil
-            )
-        }
-
-        if let launchObserver {
-            NotificationCenter.default.removeObserver(launchObserver)
-            self.launchObserver = nil
-        }
-    }
-
-    /// Force-initializes the singleton instance. Call this once during app startup if needed.
-    /// Safe to call before the app finished launching (e.g. in a SwiftUI App's init()); observing then starts once it has.
-    public func start() {}
-}
-
 
 /// When using no or regular NSTextAttachmentCell NSTextAttachments images can look a bit blurry.
 /// This happens because they're not snapped to the pixel grid. To fix this you can use this custom class.

@@ -132,6 +132,18 @@ open class MathTextView: NSTextView {
 
     // MARK: - Method overrides
 
+    // Re-render when this view's own effective appearance changes (light/dark, high contrast), which also covers
+    // windows/views with an appearance override, and when moving to a screen with a different pixel density.
+    open override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        scheduleUpdateMath()
+    }
+
+    open override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        scheduleUpdateMath()
+    }
+
     // This makes sure after calling layoutSubtreeIfNeeded() the frame gets updated instantly/correctly.
     open override func layoutSubtreeIfNeeded() {
         updateMath()
@@ -166,6 +178,7 @@ open class MathTextView: NSTextView {
             mathFontScaleDisplay: mathFontScaleDisplay,
 //            fallbackFontSize: font.pointSize,
 //            fallbackColor: textColor
+            appearance: effectiveAppearance
         ) {
             ignoreAttributedStringSet = true
             textStorage?.setAttributedString(attributedString)

@@ -41,6 +41,11 @@ open class MathTextView: UITextView, UIGestureRecognizerDelegate  {
         desiredTextAlignment = textAlignment
         
         NotificationCenter.default.addObserver(self, selector: #selector(scheduleUpdateMath), name: UIContentSizeCategory.didChangeNotification, object: nil)
+        if #available(iOS 17.0, tvOS 17.0, *) {
+            registerForTraitChanges(Self.mathAppearanceTraits) { (view: MathTextView, _: UITraitCollection) in
+                view.scheduleUpdateMath()
+            }
+        }
         #if os(iOS)
         NotificationCenter.default.addObserver(self, selector: #selector(didBeginEditing), name: UITextView.textDidBeginEditingNotification, object: self)
         NotificationCenter.default.addObserver(self, selector: #selector(didEndEditing), name: UITextView.textDidEndEditingNotification, object: self)
@@ -184,6 +189,24 @@ open class MathTextView: UITextView, UIGestureRecognizerDelegate  {
     
     
     // MARK: - Method overrides
+
+    /// Traits that affect how equations are rendered: light/dark and contrast (colors baked into `\color` equations) and pixel density.
+    @available(iOS 17.0, tvOS 17.0, *)
+    static var mathAppearanceTraits: [UITrait] {
+        [UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self, UITraitDisplayScale.self]
+    }
+
+    // Re-render when this view's own appearance changes, which also covers windows/views with an overrideUserInterfaceStyle.
+    // iOS 17+ uses registerForTraitChanges() instead (see initialize()).
+    open override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if #available(iOS 17.0, tvOS 17.0, *) { return }
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection)
+            || traitCollection.displayScale != previousTraitCollection?.displayScale {
+            scheduleUpdateMath()
+        }
+    }
+
     
     open override func setNeedsLayout() {
         if !layingoutSubviews {
@@ -221,7 +244,8 @@ open class MathTextView: UITextView, UIGestureRecognizerDelegate  {
             pixelDensity: scale,
             mathFontName: mathFontName,
             mathFontScaleInline: mathFontScaleInline,
-            mathFontScaleDisplay: mathFontScaleDisplay
+            mathFontScaleDisplay: mathFontScaleDisplay,
+            appearance: traitCollection
         ) {
             super.attributedText = nil // when text doesn't change its attachments won't be updated, to force this set to nil first
             super.textAlignment = desiredTextAlignment // just in case

@@ -150,7 +150,10 @@ extension NSAttributedString {
         // When fontsize/color can't be found in the attributed string UITextView will default to size 12.0 and black,
         // while UILabel defaults to its font.pointSize/textColor. The latter will have to be provided through the fallback args.
         fallbackFontSize: CGFloat? = nil,
-        fallbackColor: MTColor? = nil
+        fallbackColor: MTColor? = nil,
+        // The view's traitCollection (UIKit) or effectiveAppearance (AppKit). Colors are resolved against it,
+        // and equations with baked-in colors are re-rendered when it changes (e.g. light → dark).
+        appearance: MTAppearance? = nil
     ) -> NSAttributedString? {
         var updated = false
         var attributedString: NSMutableAttributedString?
@@ -162,7 +165,7 @@ extension NSAttributedString {
                 let fontScale = mathTextAttachment.mode == .display ? mathFontScaleDisplay : mathFontScaleInline
                 let fontSize = (attribute(.font, at: range.location, effectiveRange: nil) as? MTFont)?.pointSize ?? (fallbackFontSize ?? 12.0)
                 let mathFontSize = round(fontScale > 5 ? fontScale * scale : fontSize * fontScale * scale) / scale
-                if mathTextAttachment.update(font: mathFontName, fontSize: mathFontSize, color: color, scale: scale) {
+                if mathTextAttachment.update(font: mathFontName, fontSize: mathFontSize, color: color, scale: scale, appearance: appearance) {
                     updated = true
                 }
                 //in case of Latex parsing error just show as regular text:
