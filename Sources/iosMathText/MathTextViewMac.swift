@@ -389,51 +389,48 @@ open class MathTextView: NSTextView {
         /*let success*/ _ = pasteboard.writeObjects(pasteboardItems)
     }
 
-    private var previousSelectedRange: NSRange = NSRange(location: 0, length: 0)
-    
-    // Keep track of selection so the math images will be rendered with the same color as the text.
-    open override func setSelectedRange(_ charRange: NSRange, affinity: NSSelectionAffinity, stillSelecting stillSelectingFlag: Bool) {
-        super.setSelectedRange(charRange, affinity: affinity, stillSelecting: stillSelectingFlag)
-        
-        guard let textStorage = self.textStorage, textStorage.length > 0, charRange != previousSelectedRange else { return }
-        
-        // 1. Calculate affected range (union of old and new)
-        let affectedRange: NSRange
-        if previousSelectedRange.length == 0 && previousSelectedRange.location == 0 {
-            affectedRange = charRange
-        } else {
-            affectedRange = NSUnionRange(previousSelectedRange, charRange)
-        }
-        
-        let safeRange = NSIntersectionRange(affectedRange, NSRange(location: 0, length: textStorage.length))
-        guard safeRange.length > 0 else {
-            previousSelectedRange = charRange
-            return
-        }
-        
+    // Keep track of selection so the math images will be rendered with the same color as the (selected) text.
+    // This overrides the plural method because TextKit 2 only calls this one when selecting with the mouse;
+    // TextKit 1 calls both. (Overriding the singular setSelectedRange() meant equations never followed the selection on TextKit 2.)
+    open override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting stillSelectingFlag: Bool) {
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelectingFlag)
+        updateMathSelectionColors(selectedRanges: ranges.map(\.rangeValue))
+    }
+
+    private func updateMathSelectionColors(selectedRanges: [NSRange]) {
+        guard let textStorage = self.textStorage, textStorage.length > 0 else { return }
+
         let selectionForegroundColor = (self.selectedTextAttributes[.foregroundColor] as? NSColor)
                                        ?? (NSColor.selectedContentBackgroundColor.isDark ? .white : .textColor)
+        var changed = false
 
-        // 2. Enumerate the affected range
-        textStorage.enumerateAttribute(.attachment, in: safeRange, options: []) { value, range, _ in
-            if let attachment = value as? MathTextAttachment {
-                let isSelected = NSIntersectionRange(range, charRange).length > 0
-                
-                let targetColor: NSColor
-                if isSelected {
-                    targetColor = selectionForegroundColor
-                } else {
-                    let normalColor = textStorage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor
-                                      ?? self.textColor
-                                      ?? NSColor.textColor
-                    targetColor = normalColor
-                    self.layoutManager?.invalidateDisplay(forCharacterRange: range) // gets rid of lingering blue lines
+        // Check all equations, so multiple selected ranges (e.g. cmd-drag) are handled too.
+        // update(color:) only re-renders an equation when its color actually changes.
+        textStorage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: textStorage.length), options: []) { value, range, _ in
+            // Skip equations that haven't been rendered yet (e.g. right after setting text); updateMath() renders those.
+            guard let attachment = value as? MathTextAttachment, attachment.image != nil else { return }
+            let isSelected = selectedRanges.contains { NSIntersectionRange(range, $0).length > 0 }
+
+            let targetColor: NSColor
+            if isSelected {
+                targetColor = selectionForegroundColor
+            } else {
+                targetColor = textStorage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor
+                              ?? self.textColor
+                              ?? NSColor.textColor
+            }
+            if attachment.update(color: targetColor) {
+                changed = true
+                // Gets rid of lingering blue lines on TextKit 1. Only done when already on TextKit 1, because
+                // accessing layoutManager permanently switches an NSTextView from TextKit 2 to TextKit 1.
+                if !isSelected, self.textLayoutManager == nil {
+                    self.layoutManager?.invalidateDisplay(forCharacterRange: range)
                 }
-                _ = attachment.update(color: targetColor)
             }
         }
-        previousSelectedRange = charRange
-        self.needsDisplay = true
+        if changed {
+            self.needsDisplay = true
+        }
     }
 }
 
