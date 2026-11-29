@@ -59,6 +59,15 @@ mathLabel.text = mathText
 
 The scale params let you choose the font size of the equation relative to the font size of the text. However a value over 5 will be treated as an absolute size.
 
+### Dollar signs
+Inline math between single dollar signs follows the same rules as <a href="https://pandoc.org/MANUAL.html#math">pandoc</a>, so prices and the like aren't mistaken for math:
+- The opening `$` must be followed by a non-space character. The closing `$` must come right after a non-space character and must not be followed by a digit.
+- Inline math can't contain an unescaped `$` or a blank line.
+
+So `It costs $5 or $10` stays plain text, and in `Pay $5, solve $x^2$` only `$x^2$` becomes math. To show a literal dollar sign next to math write `\$`. You can also use `\(...\)` instead, or set `ignore$ = true` to not look for math between dollar signs at all.
+
+> **Changed:** earlier versions also treated `$ x $` (with spaces just inside the dollar signs) and `$x$5` as math. Remove those spaces, or use `\( x \)`.
+
 ### Preparsing for e.g. Markdown parsers
 Other parsers may break LaTeX codes inside your string. To prevent this you may call `preparseMath()` on the (attributed) string. This will base64 encode the LaTeX codes in the string to keep them save. The iosMathText parser will decode this automatically.
 

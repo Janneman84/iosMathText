@@ -117,9 +117,19 @@ extension String {
 // MARK: - Extension for In-Place Mutation (NSMutableAttributedString)
 extension NSMutableAttributedString {
     
+    /// Inline `$...$` math, following pandoc's rules so dollar amounts and the like aren't mistaken for math:
+    /// - the opening `$` is not escaped (`\$`) or part of `$$`, and is followed by a non-space character;
+    /// - the closing `$` is not escaped, follows a non-space character and is not followed by a digit;
+    /// - the content contains no unescaped `$` and no blank line (a single line break is allowed).
+    /// So `$5 or $10` and `$HOME and $PATH` are not math, and in `$5, solve $x^2$` only `$x^2$` is.
+    private static let inlineDollarPattern =
+        #"(?<![\\$])\$(?=[^\s$])"#              // opening $
+      + #"(?:\\\$|[^$\n]|\n(?!\s*\n))*?"#       // content: escaped $, anything but $ or newline, or a newline not starting a blank line
+      + #"(?<=\S)(?<!\\)\$(?!\d)"#              // closing $
+
     // Pre-compiled regex patterns for performance and iOS 13 compatibility
     static let parseLatexRegex: NSRegularExpression? = {
-        let pattern = "((?<!\\\\)\\$\\$.*?(?<!\\\\)\\$\\$)|((?<!\\\\)\\$.*?(?<!\\\\)\\$)|(\\\\\\[.*?\\\\\\])|(\\\\\\(.*?\\\\\\))"
+        let pattern = #"((?<!\\)\$\$.*?(?<!\\)\$\$)|("# + inlineDollarPattern + #")|(\\\[.*?\\\])|(\\\(.*?\\\))"#
         return try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators])
     }()
     
