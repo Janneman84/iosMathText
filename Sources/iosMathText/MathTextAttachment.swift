@@ -304,21 +304,24 @@ class MathTextAttachment: NSTextAttachment {
         #if canImport(UIKit)
         
         // render label to image
-        UIGraphicsBeginImageContextWithOptions(label.bounds.size, false, scale)
-        defer { UIGraphicsEndImageContext() }
-        label.layer.render(in: UIGraphicsGetCurrentContext()!)
-        let image = UIGraphicsGetImageFromCurrentImageContext() ?? nil
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = false
+        format.preferredRange = .standard // 8 bits per channel like the old image context; extended range would only add memory
+        let image = UIGraphicsImageRenderer(size: label.bounds.size, format: format).image { context in
+            label.layer.render(in: context.cgContext)
+        }
         let baselineOffset = floor((label.displayList?.position.y ?? 0)*scale)/scale
         // Nudge fixes baseline sometimes being off a pixel.
         // Add some randomness for identification purposes when copying.
         let nudge = CGFloat.random(in: 0.445..<0.455)/scale
-        let result = image?.cgImage == nil ? nil : UIImage(
-            cgImage: image!.cgImage!,
+        guard let cgImage = image.cgImage else { return nil }
+        return UIImage(
+            cgImage: cgImage,
             scale: scale,
             orientation: .downMirrored)
         .withBaselineOffset(fromBottom: baselineOffset + nudge)
         .withRenderingMode(renderingMode)
-        return result
         
         #elseif canImport(AppKit)
         
