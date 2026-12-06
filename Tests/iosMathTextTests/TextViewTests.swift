@@ -118,6 +118,24 @@ final class TextViewTests: XCTestCase {
         XCTAssertNotNil(textView.textLayoutManager, "selecting doesn't switch the view to TextKit 1")
     }
 
+    func testSelectionColorSurvivesReRendering() throws {
+        guard #available(macOS 12.0, *) else { throw XCTSkip("TextKit 2") }
+        // Red text, an equation selected, then the math font size changes (which re-renders all equations)
+        let window = makeWindow()
+        let textView = makeTextView(in: window)
+        textView.textStorage!.setAttributedString(NSAttributedString(string: "A $a$ B $b$",
+            attributes: [.font: NSFont.systemFont(ofSize: 17), .foregroundColor: NSColor.systemRed]))
+        textView.layoutSubtreeIfNeeded()
+        textView.setSelectedRanges([NSValue(range: NSRange(location: 2, length: 1))], affinity: .downstream, stillSelecting: false)
+        XCTAssertEqual(mathAttachments(content(textView)).map { $0.color == .systemRed }, [false, true])
+
+        textView.setMathFont(name: textView.mathFont.name, inlineScale: 1.5, displayScale: 1.2)
+        textView.layoutSubtreeIfNeeded()
+        let attachments = mathAttachments(content(textView))
+        XCTAssertEqual(attachments.map { $0.color == .systemRed }, [false, true], "selected equation keeps the selection color")
+        XCTAssertEqual(attachments[0].fontSize, attachments[1].fontSize, "and both have the new size")
+    }
+
     // MARK: - macOS: context menu "Look Up" / "Translate"
 
     func contextMenu(for text: String) throws -> (MathTextView, NSMenu) {

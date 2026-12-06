@@ -182,6 +182,8 @@ open class MathTextView: NSTextView {
             appearance: mathAppearance
         )
         ignoreAttributedStringSet = false
+        // Rendering used the text's own color; selected equations need the selection color again
+        updateMathSelectionColors(selectedRanges: selectedRanges.map(\.rangeValue))
     }
     
     // used for in case self.window.makeFirstResponder() is called programmatically
