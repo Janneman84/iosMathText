@@ -4,16 +4,24 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-iosMathText is a Swift Package (library only, no app target, no tests) that renders LaTeX math inline in text views. It wraps [iosMath](https://github.com/kostub/iosMath) (`MTMathUILabel`) and exposes `MathLabel` and `MathTextView` for UIKit (iOS/tvOS) and AppKit (macOS). Supported platforms: iOS 13, tvOS 13, macOS 10.15 — keep APIs compatible with these minimums (use `#available` guards for newer APIs).
+iosMathText is a Swift Package (library plus tests, no app target) that renders LaTeX math inline in text views. It wraps [iosMath](https://github.com/kostub/iosMath) (`MTMathUILabel`) and exposes `MathLabel` and `MathTextView` for UIKit (iOS/tvOS) and AppKit (macOS). Supported platforms: iOS 13, tvOS 13, macOS 10.15 — keep APIs compatible with these minimums (use `#available` guards for newer APIs).
 
 ## Build
 
-There is no test target. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) only verifies that the package and the SwiftUI example build on all three platforms. Generic simulator destinations are used so no specific simulator needs to be installed:
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) builds the package and the SwiftUI example and runs the tests on all three platforms. Building uses generic simulator destinations, so no specific simulator needs to be installed:
 
 ```sh
 xcodebuild build-for-testing -scheme iosMathText -destination 'generic/platform=iOS Simulator'
 xcodebuild build-for-testing -scheme iosMathText -destination 'generic/platform=tvOS Simulator'
 xcodebuild build-for-testing -scheme iosMathText -destination 'platform=macOS'
+```
+
+Run the tests ([Tests/iosMathTextTests](Tests/iosMathTextTests)) with a concrete simulator; list them with `xcrun simctl list devices available` (CI picks one automatically, as names differ between machines):
+
+```sh
+xcodebuild test -scheme iosMathText -destination 'platform=iOS Simulator,name=iPhone 17'
+xcodebuild test -scheme iosMathText -destination 'platform=tvOS Simulator,name=Apple TV 4K (4th generation)'
+xcodebuild test -scheme iosMathText -destination 'platform=macOS'
 ```
 
 `swift-tools-version` is 6.0 (Xcode 16), the minimum iosMath itself requires; avoid newer Swift syntax such as trailing commas in argument lists (Swift 6.1). Swift 6 language mode, so strict concurrency checking is on.
@@ -68,10 +76,11 @@ xcodebuild build -project SwiftUIExample/SwiftUIExample.xcodeproj -scheme SwiftU
 
 Don't open the example project and `Package.swift` in Xcode at the same time (Xcode refuses to open the same package twice).
 
-## Testing pitfalls
+## Tests
 
-There's no test target, so verification is done with a separate SwiftPM test package that depends on this one (`@testable import iosMathText`), run with `xcodebuild test -scheme <Name>-Package` on a simulator or `platform=macOS`.
-- List simulators with `xcrun simctl list devices available`; destination names in old commands may not exist locally.
+XCTest, `@MainActor`, run serially (the image cache and the shared iosMath label are global, so tests call `MathImageCache.removeAll()` in `setUp`). [Helpers.swift](Tests/iosMathTextTests/Helpers.swift) creates windows and views the same way on all platforms. Tests check behavior (cache hits by image identity, luminance for light/dark, layout widths, selection), not pixel hashes, which differ between OS versions. Add a regression test with every fix, and check it fails without the fix.
+
+Pitfalls:
 - Writes to `UIPasteboard.general` don't land in a test process without a host app. Swap `MathPasteboardObserver.shared.pasteboard` for a named pasteboard instead.
 - macOS pixel-sharpness checks need a 2× screen, and the blur only shows with text before the equation (fractional x). `NSTextField` draws its text twice during `cacheDisplay`, so compare against the image composited twice. Use the image's own bitmap rep, not `cgImage(forProposedRect:)`, which may resample.
 - Use `-configuration Release ENABLE_TESTABILITY=YES` for timings. Simulator timings vary a lot between runs: compare before/after alternately.

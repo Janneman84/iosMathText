@@ -26,5 +26,9 @@ let package = Package(
             name: "iosMathText",
             dependencies: ["iosMath"]
         ),
+        .testTarget(
+            name: "iosMathTextTests",
+            dependencies: ["iosMathText", "iosMath"]
+        ),
     ]
 )
