@@ -141,7 +141,13 @@ extension MathTextEditor: UIViewRepresentable {
             textView.text = text
         }
 
-        if !isEditing, textView.isFirstResponder {
+        // Only when editing ended: a non-editable iOS text view is first responder while text is selected, keep that selection.
+        #if os(iOS)
+        let mayResign = textView.isEditable
+        #else
+        let mayResign = true // tvOS: unchanged
+        #endif
+        if !isEditing, textView.isFirstResponder, mayResign {
             // Deferred: resigning makes MathTextView re-parse and calls our delegate, which writes bindings.
             DispatchQueue.main.async { [weak textView] in
                 _ = textView?.resignFirstResponder()
@@ -241,7 +247,10 @@ extension MathTextEditor: NSViewRepresentable {
         textView.onFirstResponderChange = { [weak coordinator, weak textView] isFirstResponder in
             guard let coordinator, let textView else { return }
             if isFirstResponder {
-                coordinator.setEditing(true)
+                // Selecting text in a non-editable view makes it first responder too, but that isn't editing
+                if textView.isEditable {
+                    coordinator.setEditing(true)
+                }
             } else {
                 // MathTextView re-parsed in its didEndEditing handler by now; `string` returns the LaTeX source.
                 coordinator.didFinishEditing(text: textView.string)
@@ -270,7 +279,8 @@ extension MathTextEditor: NSViewRepresentable {
             textView.string = text
         }
 
-        if !isEditing, isFirstResponder {
+        if !isEditing, isFirstResponder, textView.isEditable {
+            // Only when editing ended: a non-editable view is first responder while text is selected, keep that selection.
             // Deferred: resigning makes MathTextView re-parse and calls back into the coordinator, which writes bindings.
             DispatchQueue.main.async { [weak textView] in
                 guard let textView, let window = textView.window, window.firstResponder === textView else { return }
