@@ -478,7 +478,7 @@ open class MathTextView: NSTextView {
 
         let selectionForegroundColor = (self.selectedTextAttributes[.foregroundColor] as? NSColor)
                                        ?? (NSColor.selectedContentBackgroundColor.isDark ? .white : .textColor)
-//      var changed = false
+        var changed = false
 
         // Check all equations, so multiple selected ranges (e.g. cmd-drag) are handled too.
         // update(color:) only re-renders an equation when its color actually changes.
@@ -496,8 +496,8 @@ open class MathTextView: NSTextView {
                               ?? NSColor.textColor
             }
             if attachment.update(color: targetColor) {
-                /*
                 changed = true
+                /*
                 // Gets rid of lingering blue lines on TextKit 1. Only done when already on TextKit 1, because
                 // accessing layoutManager permanently switches an NSTextView from TextKit 2 to TextKit 1.
                 if !isSelected, self.textLayoutManager == nil {
@@ -506,11 +506,11 @@ open class MathTextView: NSTextView {
                 */
             }
         }
-        /*
+        // The images changed without the text storage knowing, so make sure they're drawn again (rather than relying on
+        // AppKit redrawing the selection area around them)
         if changed {
             self.needsDisplay = true
         }
-         */
     }
 }
 
