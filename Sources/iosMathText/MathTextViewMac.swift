@@ -166,7 +166,7 @@ open class MathTextView: NSTextView {
     
     func updateMath() {
 
-        let scale = self.window?.backingScaleFactor ?? 2.0
+        let scale = mathPixelDensity
         guard updateScheduled || scale != prevScale else { return }
         prevScale = scale
         updateScheduled = false
@@ -179,7 +179,7 @@ open class MathTextView: NSTextView {
             mathFontName: mathFontName,
             mathFontScaleInline: mathFontScaleInline,
             mathFontScaleDisplay: mathFontScaleDisplay,
-            appearance: effectiveAppearance
+            appearance: mathAppearance
         )
         ignoreAttributedStringSet = false
     }

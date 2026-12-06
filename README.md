@@ -83,6 +83,39 @@ MathImageCache.costLimit = 64 * 1024 * 1024 // bytes
 MathImageCache.removeAll() // e.g. after registering a custom math font under an existing name
 ```
 
+#### Preparing table and collection view cells
+You can render equations into the cache before they're shown, so a cell scrolling into view doesn't have to render them. `MathImageCache.prewarm(_:like:)` takes all settings from the label or text view you pass (font, text color, math font, screen scale, light/dark mode), so pass one that's configured like the label in your cells:
+
+```swift
+final class EquationsViewController: UITableViewController, UITableViewDataSourcePrefetching {
+
+    /// Configured like the label in the cells, only used as a reference for prewarming
+    private let referenceLabel: MathLabel = {
+        let label = MathLabel()
+        label.font = .preferredFont(forTextStyle: .body)
+        label.textColor = .label
+        return label
+    }()
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.prefetchDataSource = self
+    }
+
+    func tableView(_ tableView: UITableView, prefetchRowsAt indexPaths: [IndexPath]) {
+        for indexPath in indexPaths {
+            MathImageCache.prewarm(items[indexPath.row].text, like: referenceLabel)
+        }
+    }
+}
+```
+
+A few things to keep in mind:
+- Rendering happens on the main thread, so this moves the work to when the table is idle rather than off the main thread.
+- If your app or a window overrides light/dark mode and you use `\color`, the reference label should be in that window (e.g. add it hidden to the table view), so it has the same appearance. Equations without `\color` don't need this.
+- For long lists you may want to raise `MathImageCache.costLimit`, so prewarmed images aren't evicted before they're shown.
+- Rendering is already fast (well under a millisecond per equation), so measure first whether your cells need this.
+
 ### Preparsing for e.g. Markdown parsers
 Other parsers may break LaTeX codes inside your string. To prevent this you may call `preparseMath()` on the (attributed) string. This will base64 encode the LaTeX codes in the string to keep them save. The iosMathText parser will decode this automatically.
 

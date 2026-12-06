@@ -220,7 +220,7 @@ open class MathLabel: UILabel {
     func updateMath() {
         guard updateScheduled else { return }
         updateScheduled = false
-        let scale = traitCollection.displayScale
+        let scale = mathPixelDensity
         if let attributedString = attributedText?.updateMath(
             pixelDensity: scale,
             mathFontName: mathFontName,
@@ -228,7 +228,7 @@ open class MathLabel: UILabel {
             mathFontScaleDisplay: mathFontScaleDisplay,
             fallbackFontSize: font.pointSize,
             fallbackColor: textColor,
-            appearance: traitCollection
+            appearance: mathAppearance
         ) {
             super.attributedText = nil // when text doesn't change its attachments won't be updated, to force this set to nil first
             super.textAlignment = desiredTextAlignment // just in case

@@ -209,7 +209,7 @@ open class MathLabel: NSTextField {
     }
     
     func updateMath() {
-        let scale = self.window?.backingScaleFactor ?? 2.0
+        let scale = mathPixelDensity
         guard updateScheduled || scale != prevScale else { return }
 
         prevScale = scale
@@ -222,7 +222,7 @@ open class MathLabel: NSTextField {
             mathFontScaleDisplay: mathFontScaleDisplay,
             fallbackFontSize: font.pointSize,
             fallbackColor: textColor,
-            appearance: effectiveAppearance
+            appearance: mathAppearance
         ) {
             // when text doesn't change its attachments won't be updated, to force this empty it first
             super.attributedStringValue = NSAttributedString(string: "")
