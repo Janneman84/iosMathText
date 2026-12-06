@@ -172,6 +172,34 @@ final class TextViewTests: XCTestCase {
         XCTAssertTrue(lookUp.title.contains("A much longer"), lookUp.title)
     }
 
+    // MARK: - macOS: dragging a selection (writeSelection)
+
+    func dragPasteboard(_ text: String, select: (NSString) -> NSRange) -> NSPasteboard {
+        let window = makeWindow()
+        let textView = makeTextView(in: window)
+        show(text, in: textView)
+        textView.setSelectedRange(select(content(textView).string as NSString))
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("iosMathText.tests.drag"))
+        pasteboard.clearContents()
+        XCTAssertTrue(textView.writeSelection(to: pasteboard, types: textView.writablePasteboardTypes)) // what dragging does
+        return pasteboard
+    }
+
+    func testDraggingTextWithEquationGivesLatex() {
+        // Plain text editors (e.g. VS Code) used to get nothing for the equation
+        let pasteboard = dragPasteboard("The area $x^2 + y^2$ is big") { NSRange(location: 0, length: $0.length) }
+        XCTAssertEqual(pasteboard.string(forType: .string), "The area $x^2 + y^2$ is big")
+        XCTAssertEqual(pasteboard.pasteboardItems?.count, 1, "one pasteboard item per dragging item")
+    }
+
+    func testDraggingSingleEquationGivesLatexAndImage() {
+        let pasteboard = dragPasteboard("The area $x^2 + y^2$ is big") { $0.range(of: "\u{FFFC}") }
+        XCTAssertEqual(pasteboard.string(forType: .string), "$x^2 + y^2$")
+        // A drag has one dragging item and AppKit throws unless there's exactly one pasteboard item, so text and image share it
+        XCTAssertEqual(pasteboard.pasteboardItems?.count, 1, "one pasteboard item per dragging item")
+        XCTAssertNotNil(pasteboard.pasteboardItems?.first?.data(forType: .tiff), "image included in that item")
+    }
+
     // MARK: - macOS: wide equations shrink on TextKit 1 and 2
 
     func checkShrinkCycles(_ textView: MathTextView, window: NSWindow) {

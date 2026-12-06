@@ -413,46 +413,54 @@ open class MathTextView: NSTextView {
     }
 
     open override func copy(_ sender: Any?) {
-
         guard textStorage != nil else {
             super.copy(sender)
             return
         }
-        
-        // Find text attachments and replace them with their respective LaTeX string,
-        // then include the selected images and add it all to the pasteboard.
-        
+        _ = writeSelectionWithLatex(to: NSPasteboard.general, asSingleItem: false)
+    }
+
+    // Dragging a selection (and Services) write it to a pasteboard via writeSelection(to:types:). AppKit's plain text has an
+    // attachment character for each equation, which plain text editors show as nothing, so when the selection contains
+    // equations, write it the same way as copy(_:): the text with the equations' LaTeX, plus the image of a single equation.
+    open override func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard selectionContainsMath(selectedRange()) else {
+            return super.writeSelection(to: pboard, types: types)
+        }
+        // A drag has one dragging item, and AppKit requires exactly one pasteboard item per dragging item
+        return writeSelectionWithLatex(to: pboard, asSingleItem: true)
+    }
+
+    /// Writes the selection as text with the equations' LaTeX and, when a single equation is selected, its image:
+    /// as one item with both representations (`asSingleItem`, required when dragging) or as separate items (copy).
+    private func writeSelectionWithLatex(to pasteboard: NSPasteboard, asSingleItem: Bool) -> Bool {
+        guard let textStorage else { return false }
+        let range = selectedRange()
+        guard NSMaxRange(range) <= textStorage.length else { return false }
+        let selection = textStorage.attributedSubstring(from: range)
+
+        // Only when a single equation is selected, include its image
         var image: NSImage?
-        let mutableAttributedSubstring = NSMutableAttributedString(attributedString: textStorage!.attributedSubstring(from: selectedRange))
-        
-        mutableAttributedSubstring.enumerateAttribute(.attachment, in: NSRange(0..<mutableAttributedSubstring.length) , options: []) { (value, range, pointer) in
-            if let textAttachment = value as? MathTextAttachment {
-                // only when a single equation is selected, copy its image to pasteboard
-                if selectedRange.length == 1 {
-                    image = textAttachment.image
-                }
+        if range.length == 1, let attachment = selection.attribute(.attachment, at: 0, effectiveRange: nil) as? MathTextAttachment {
+            image = attachment.image
+        }
+
+        // Replace attachments with their LaTeX and remove the spaces inserted by parseMath()
+        let textItem = NSPasteboardItem()
+        textItem.setString(selection.replaceAttachmentsWithLatex().string, forType: .string)
+        var items = [textItem]
+        if let tiffData = image?.tiffRepresentation {
+            if asSingleItem {
+                textItem.setData(tiffData, forType: .tiff)
+            } else {
+                let imageItem = NSPasteboardItem()
+                imageItem.setData(tiffData, forType: .tiff)
+                items.append(imageItem)
             }
         }
-        
-        // Replace attachments with their LaTeX and remove the spaces inserted by parseMath()
-        let finalString = mutableAttributedSubstring.replaceAttachmentsWithLatex().string
 
-        let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-
-        var pasteboardItems = [NSPasteboardItem]()
-
-        let textItem = NSPasteboardItem()
-        textItem.setString(finalString, forType: .string)
-        pasteboardItems.append(textItem)
-
-        if let tiffData = image?.tiffRepresentation {
-            let imageItem = NSPasteboardItem()
-            imageItem.setData(tiffData, forType: .tiff)
-            pasteboardItems.append(imageItem)
-        }
-
-        /*let success*/ _ = pasteboard.writeObjects(pasteboardItems)
+        return pasteboard.writeObjects(items)
     }
 
     // Keep track of selection so the math images will be rendered with the same color as the (selected) text.
