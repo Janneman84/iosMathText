@@ -139,7 +139,7 @@ func show(_ text: String, in label: MathLabel) {
 
 @MainActor
 func show(_ text: String, in textView: MathTextView) {
-    let attributes: [NSAttributedString.Key: Any] = [.font: textView.font!, .foregroundColor: dynamicTextColor]
+    let attributes: [NSAttributedString.Key: Any] = [.font: textView.font ?? TestFont.systemFont(ofSize: 17), .foregroundColor: dynamicTextColor]
     #if canImport(UIKit)
     textView.attributedText = NSAttributedString(string: text, attributes: attributes)
     textView.layoutIfNeeded()

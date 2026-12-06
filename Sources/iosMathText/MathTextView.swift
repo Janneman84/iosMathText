@@ -375,6 +375,40 @@ open class MathTextView: UITextView, UIGestureRecognizerDelegate  {
         }
     }
 
+    // MARK: - Look Up / Translate
+
+    // When the selection contains equations, the edit menu's "Look Up" and "Translate" (and other system actions that use the
+    // selected text, such as Share) get the text with the equations' LaTeX instead of gaps.
+    // UIKit's edit menu actions ask for the selected text via text(in:), where each equation is a single attachment character.
+    // Equations are only attachments while not editing (editing shows their LaTeX), so returning LaTeX for exactly the selected
+    // range never reaches the keyboard, autocorrect or dictation.
+    open override func text(in range: UITextRange) -> String? {
+        guard let latex = latexForSelection(matching: range) else {
+            return super.text(in: range)
+        }
+        return latex
+    }
+
+    /// The selected text with the equations' LaTeX, if `range` is exactly the selection and it contains equations.
+    func latexForSelection(matching range: UITextRange) -> String? {
+        let selection = selectedRange
+        guard selection.length > 0, let attributedText, NSMaxRange(selection) <= attributedText.length,
+              offset(from: beginningOfDocument, to: range.start) == selection.location,
+              offset(from: range.start, to: range.end) == selection.length,
+              selectionContainsMath else { return nil }
+        return attributedText.attributedSubstring(from: selection).replaceAttachmentsWithLatex().string
+    }
+
+    var selectionContainsMath: Bool {
+        let range = selectedRange
+        guard range.length > 0, let attributedText, NSMaxRange(range) <= attributedText.length else { return false }
+        var found = false
+        attributedText.enumerateAttribute(.attachment, in: range, options: []) { value, _, stop in
+            if value is MathTextAttachment { found = true; stop.pointee = true }
+        }
+        return found
+    }
+
     open override func copy(_ sender: Any?) {
 
         // Find text attachments and replace them with their respective LaTeX string,

@@ -151,6 +151,11 @@ Which to use?
 
 All these listed features can be turned on or off. Note that tvOS can't select/edit text. Only use `MathTextView` if you have a reason to, else stick to `MathLabel` for performance. Watch out that `numberOfLines` is 1 by default, you might want to set this to 0 for unlimited lines.
 
+### Look Up and Translate
+When a selection in `MathTextView` contains equations, "Look Up" and "Translate" would otherwise get the text with gaps where the equations are. Instead:
+- **iOS:** "Look Up", "Translate" and other actions that use the selected text (such as Share) get the text with the equations' LaTeX.
+- **macOS:** "Look Up" in the context menu shows and looks up the text with LaTeX, and "Translate" is removed, as AppKit offers no way to give it other text.
+
 ### macOS: MathLabel width with display math
 Display math (`$$...$$` and `\[...\]`) is centred. When a multi-line `NSTextField` has a centred paragraph among other paragraphs and its `preferredMaxLayoutWidth` is 0, AppKit reports a huge intrinsic width (around 20,000 pt). This is AppKit behaviour that also happens with plain text, but display math triggers it in `MathLabel`. With Auto Layout the label may then try to become extremely wide, e.g. in an `NSStackView`.
 

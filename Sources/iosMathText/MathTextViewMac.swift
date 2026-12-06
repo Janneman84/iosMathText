@@ -344,6 +344,74 @@ open class MathTextView: NSTextView {
         super.mouseDown(with: event)
     }
 
+    // MARK: - Context menu
+
+    /// When the selection contains equations, makes the context menu's "Look Up" show and look up the text with the equations'
+    /// LaTeX, and removes "Translate" (which would translate the text with gaps where the equations are).
+    /// Set to `false` to leave AppKit's items as they are. Internal: not public API.
+    var adjustsLookUpForMath = true
+
+    /// AppKit builds the context menu's "Look Up" and "Translate" items from the raw selection, where each equation is a
+    /// single attachment character, so they showed gaps. When the selection contains an equation, "Look Up" looks up the
+    /// text with the equations' LaTeX instead, and "Translate" is removed: there's no public API to translate a given text.
+    /// Both are Apple's private Reveal items; if they can't be found (e.g. in a future macOS) the menu is left as it is.
+    open override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event)
+        let range = selectedRange()
+        guard let menu, adjustsLookUpForMath, range.length > 0, selectionContainsMath(range) else { return menu }
+        for item in menu.items where item.identifier?.rawValue == "_rvMenuItemAction" {
+            if let target = item.target, "\(type(of: target))".contains("Translate") {
+                menu.removeItem(item)
+            } else {
+                // Keep Apple's item (position, localized title), but show and look up the text with LaTeX
+                item.title = lookUpTitle(replacingSelectionIn: item.title, selection: range)
+                item.target = self
+                item.action = #selector(lookUpWithLatex(_:))
+            }
+        }
+        return menu
+    }
+
+    private func selectionContainsMath(_ range: NSRange) -> Bool {
+        guard let textStorage, NSMaxRange(range) <= textStorage.length else { return false }
+        var found = false
+        textStorage.enumerateAttribute(.attachment, in: range, options: []) { value, _, stop in
+            if value is MathTextAttachment { found = true; stop.pointee = true }
+        }
+        return found
+    }
+
+    /// Apple's localized "Look Up '…'" title, with the selection shown with LaTeX instead of gaps.
+    private func lookUpTitle(replacingSelectionIn title: String, selection range: NSRange) -> String {
+        guard let textStorage else { return title }
+        let selected = textStorage.attributedSubstring(from: range)
+        // AppKit shows the selection with each equation as a space, trimmed, and shortened with "…" when it's long
+        let gapped = selected.string.replacingOccurrences(of: "\u{FFFC}", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        let latex = selected.replaceAttachmentsWithLatex().string.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let shown = title.range(of: gapped) {
+            return title.replacingCharacters(in: shown, with: latex)
+        }
+        // Shortened: find the visible start of the selection, followed by "…"
+        var visible = String(gapped.prefix(title.count))
+        while !visible.isEmpty, title.range(of: visible + "…") == nil {
+            visible.removeLast()
+        }
+        guard !visible.isEmpty, let shown = title.range(of: visible + "…") else { return title }
+        return title.replacingCharacters(in: shown, with: String(latex.prefix(visible.count)) + "…")
+    }
+
+    @objc private func lookUpWithLatex(_ sender: Any?) {
+        guard let textStorage, let window else { return }
+        let range = selectedRange()
+        guard range.length > 0, NSMaxRange(range) <= textStorage.length else { return }
+        let text = textStorage.attributedSubstring(from: range).replaceAttachmentsWithLatex()
+        // showDefinition(for:at:) wants the baseline origin of the text, in view coordinates
+        let screenRect = firstRect(forCharacterRange: NSRange(location: range.location, length: 0), actualRange: nil)
+        let rect = convert(window.convertFromScreen(screenRect), from: nil)
+        let font = textStorage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont ?? self.font
+        showDefinition(for: text, at: NSPoint(x: rect.minX, y: rect.maxY + (font?.descender ?? 0)))
+    }
+
     open override func copy(_ sender: Any?) {
 
         guard textStorage != nil else {

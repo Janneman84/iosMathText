@@ -118,6 +118,60 @@ final class TextViewTests: XCTestCase {
         XCTAssertNotNil(textView.textLayoutManager, "selecting doesn't switch the view to TextKit 1")
     }
 
+    // MARK: - macOS: context menu "Look Up" / "Translate"
+
+    func contextMenu(for text: String) throws -> (MathTextView, NSMenu) {
+        let window = makeWindow(width: 800)
+        let textView = makeTextView(in: window, width: 800)
+        show(text, in: textView)
+        textView.setSelectedRange(NSRange(location: 0, length: content(textView).length))
+        window.makeFirstResponder(textView)
+        let event = NSEvent.mouseEvent(with: .rightMouseDown, location: textView.convert(NSPoint(x: 20, y: 10), to: nil), modifierFlags: [],
+                                       timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        return (textView, try XCTUnwrap(textView.menu(for: event)))
+    }
+
+    func isTranslate(_ item: NSMenuItem) -> Bool { item.target.map { "\(type(of: $0))".contains("Translate") } ?? false }
+    let ourLookUp = NSSelectorFromString("lookUpWithLatex:")
+
+    func testContextMenuWithoutEquationIsUnchanged() throws {
+        let (_, menu) = try contextMenu(for: "Plain words only here")
+        let reveal = menu.items.filter { $0.identifier?.rawValue == "_rvMenuItemAction" }
+        if reveal.isEmpty { throw XCTSkip("AppKit's Look Up/Translate items aren't available here") }
+        XCTAssertTrue(menu.items.contains(where: isTranslate), "Translate kept")
+        XCTAssertFalse(menu.items.contains { $0.action == ourLookUp }, "Apple's own Look Up kept")
+    }
+
+    func testContextMenuLooksUpLatexAndHidesTranslate() throws {
+        let (textView, menu) = try contextMenu(for: "The area $x^2 + y^2$ is big")
+        let lookUp = try XCTUnwrap(menu.items.first { $0.action == ourLookUp }, "Look Up replaced (or AppKit's items unavailable)")
+        XCTAssertTrue(lookUp.target === textView)
+        XCTAssertTrue(lookUp.title.contains("The area $x^2 + y^2$ is big"), "title shows the LaTeX, not gaps: \(lookUp.title)")
+        XCTAssertFalse(menu.items.contains(where: isTranslate), "Translate removed")
+    }
+
+    func testContextMenuAdjustmentCanBeTurnedOff() throws {
+        let window = makeWindow(width: 800)
+        let textView = makeTextView(in: window, width: 800)
+        textView.adjustsLookUpForMath = false
+        show("The area $x^2 + y^2$ is big", in: textView)
+        textView.setSelectedRange(NSRange(location: 0, length: content(textView).length))
+        window.makeFirstResponder(textView)
+        let event = NSEvent.mouseEvent(with: .rightMouseDown, location: textView.convert(NSPoint(x: 20, y: 10), to: nil), modifierFlags: [],
+                                       timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        let menu = try XCTUnwrap(textView.menu(for: event))
+        if !menu.items.contains(where: { $0.identifier?.rawValue == "_rvMenuItemAction" }) { throw XCTSkip("AppKit's Look Up/Translate items aren't available here") }
+        XCTAssertFalse(menu.items.contains { $0.action == ourLookUp }, "AppKit's own Look Up")
+        XCTAssertTrue(menu.items.contains(where: isTranslate), "Translate kept")
+    }
+
+    func testContextMenuShortensLongSelectionLikeAppKit() throws {
+        let (_, menu) = try contextMenu(for: "A much longer sentence with lots of words before the equation $x^2$ and many more words after it")
+        let lookUp = try XCTUnwrap(menu.items.first { $0.action == ourLookUp })
+        XCTAssertTrue(lookUp.title.contains("…"), "shortened like AppKit's own title: \(lookUp.title)")
+        XCTAssertTrue(lookUp.title.contains("A much longer"), lookUp.title)
+    }
+
     // MARK: - macOS: wide equations shrink on TextKit 1 and 2
 
     func checkShrinkCycles(_ textView: MathTextView, window: NSWindow) {
