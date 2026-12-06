@@ -54,6 +54,8 @@ xcodebuild test -scheme iosMathText -destination 'platform=macOS'
 
 **iOS Look Up / Translate:** UIKit's edit menu actions get the selected text via `text(in:)`. `MathTextView.text(in:)` returns it with the equations' LaTeX when the range is exactly the selection and contains math (always; there's no switch on iOS). Equations are only attachments while not editing, so this never reaches the keyboard, autocorrect or dictation. Don't try to replace the edit menu items instead: iOS builds a replaced "Look Up" `UICommand`/`UIAction` into the menu but never shows it (it doesn't consult `canPerformAction` for that group).
 
+**iOS dragging:** UIKit's text drag only has plain text with an attachment character per equation. `MathTextView` sets an internal `MathTextDragDelegate` as `textDragDelegate` (only if the app hasn't set one; an app's own delegate replaces it), which returns one item with the LaTeX text (plus the image for a single equation) when the dragged range contains math, and UIKit's suggested items otherwise. Tests ask the drag interaction's delegate for items with a fake `UIDragSession`; use a fresh text view per drag, as the drag assistant ignores later drags.
+
 **iOS pasteboard:** one `MathPasteboardObserver` (weak list of attachments) adds the LaTeX when an equation image is copied ("Copy image"), and `MathTextView.copy(_:)` writes the plain text as a `String`. Both use `MathPasteboardObserver.shared.pasteboard` (the general pasteboard, replaceable for testing).
 
 **Narrow no-break spaces:** `parseMath()` inserts a U+202F after an equation followed by a newline and tags it with the `.mathSpacer` attribute; converting back to LaTeX removes only tagged spaces (`mathSpacerRanges()`), never U+202F that belongs to the text.

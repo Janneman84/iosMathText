@@ -19,8 +19,10 @@ When you edit the text of `MathTextView` the underlying LaTeX codes will be show
 <img width="302" height="656" alt="Simulator Screenshot - iPhone 17 - 2026-07-05 at 10 31 42" src="https://github.com/user-attachments/assets/7a070c6f-d9be-43f4-8d75-f55dbef42ef4" />
 <img width="302" height="656" alt="Simulator Screenshot - iPhone 17 - 2026-07-05 at 10 31 35" src="https://github.com/user-attachments/assets/cf8d3636-ae17-48fd-aaa2-bde6e70cb400" />
 
-### Copy/paste
+### Copy/paste and dragging
 If you select text with equations and copy/paste it in a text editor you will see the LaTeX codes in place of the equations. If you long press an equation and select 'Copy image' it will copy both the image and the LaTeX code to the pasteboard.
+
+Dragging a selection with equations from `MathTextView` works the same way: you get the text with the LaTeX codes, and when you drag a single equation, also its image. On iOS this uses the text view's `textDragDelegate`, which `MathTextView` sets for you; if you set your own, it replaces this.
 
 ## Installation
 

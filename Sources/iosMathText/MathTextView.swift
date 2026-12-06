@@ -53,6 +53,10 @@ open class MathTextView: UITextView, UIGestureRecognizerDelegate  {
         tapGesture.cancelsTouchesInView = false
         tapGesture.delegate = self
         addGestureRecognizer(tapGesture)
+        // Dragged text gets the equations' LaTeX (see MathTextDragDelegate). Only if the app hasn't set its own drag delegate.
+        if textDragDelegate == nil {
+            textDragDelegate = mathDragDelegate
+        }
         #endif
     }
     
@@ -409,6 +413,37 @@ open class MathTextView: UITextView, UIGestureRecognizerDelegate  {
         return found
     }
 
+    // MARK: - Dragging
+
+    /// Strong reference: `textDragDelegate` is weak.
+    private let mathDragDelegate = MathTextDragDelegate()
+
+    /// Drag items for `range` when it contains equations: one item with the text with the equations' LaTeX and, for a single
+    /// equation, also its image. UIKit's own drag has an attachment character per equation (or nothing for a single equation).
+    func dragItemsWithLatex(for range: UITextRange) -> [UIDragItem]? {
+        guard let attributedText else { return nil }
+        let location = offset(from: beginningOfDocument, to: range.start)
+        let nsRange = NSRange(location: location, length: offset(from: range.start, to: range.end))
+        guard nsRange.length > 0, location >= 0, NSMaxRange(nsRange) <= attributedText.length else { return nil }
+        let dragged = attributedText.attributedSubstring(from: nsRange)
+        let attachments = mathAttachments(in: dragged)
+        guard !attachments.isEmpty else { return nil }
+
+        let provider = NSItemProvider(object: dragged.replaceAttachmentsWithLatex().string as NSString)
+        if nsRange.length == 1, let image = attachments.first?.image {
+            provider.registerObject(image, visibility: .all)
+        }
+        return [UIDragItem(itemProvider: provider)]
+    }
+
+    private func mathAttachments(in string: NSAttributedString) -> [MathTextAttachment] {
+        var result: [MathTextAttachment] = []
+        string.enumerateAttribute(.attachment, in: NSRange(location: 0, length: string.length), options: []) { value, _, _ in
+            if let attachment = value as? MathTextAttachment { result.append(attachment) }
+        }
+        return result
+    }
+
     open override func copy(_ sender: Any?) {
 
         // Find text attachments and replace them with their respective LaTeX string,
@@ -429,5 +464,18 @@ open class MathTextView: UITextView, UIGestureRecognizerDelegate  {
 
     }
     #endif
+}
+#endif
+
+#if os(iOS)
+/// Installed as MathTextView's `textDragDelegate` (unless the app sets its own) so dragged text has the equations' LaTeX.
+final class MathTextDragDelegate: NSObject, UITextDragDelegate {
+    func textDraggableView(_ textDraggableView: UIView & UITextDraggable, itemsForDrag dragRequest: UITextDragRequest) -> [UIDragItem] {
+        guard let textView = textDraggableView as? MathTextView,
+              let items = textView.dragItemsWithLatex(for: dragRequest.dragRange) else {
+            return dragRequest.suggestedItems
+        }
+        return items
+    }
 }
 #endif
