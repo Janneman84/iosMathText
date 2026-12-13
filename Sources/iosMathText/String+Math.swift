@@ -115,8 +115,81 @@ extension String {
 }
 
 // MARK: - Extension for In-Place Mutation (NSMutableAttributedString)
+extension String {
+    /// Typographic characters that smart quotes/dashes, word processors and web pages put in, mapped to the ASCII LaTeX
+    /// they stand for. iosMath rejects any non-ASCII character in math mode, which would make the whole equation fail.
+    private static let mathNormalizations: [Unicode.Scalar: String] = [
+        "\u{2018}": "'", "\u{2019}": "'",       // ‘ ’ (smart quotes turn the prime in f'(x) into ’)
+        "\u{201C}": "\"", "\u{201D}": "\"",     // “ ”
+        "\u{2013}": "--", "\u{2014}": "--",     // – — (smart dashes: `--` becomes – on macOS, — on iOS)
+        "\u{2212}": "-",                        // − (Unicode minus)
+        "\u{00A0}": " "                         // no-break space
+    ]
+
+    /// iosMath's text commands, whose argument is read raw: non-ASCII is fine there and is left alone.
+    private static let mathTextCommands: Set<String> = ["text", "textrm", "textbf", "textit", "textsf", "texttt"]
+
+    /// The LaTeX with typographic quotes, dashes, minus signs and no-break spaces replaced by their ASCII equivalents,
+    /// except inside `\text{…}` and the other text commands. `parseMath()` stores each equation's LaTeX this way.
+    func normalizedForMath() -> String {
+        let replacements = mathNormalizationReplacements()
+        guard !replacements.isEmpty else { return self }
+        let result = NSMutableString(string: self)
+        for replacement in replacements.reversed() { // back to front so earlier ranges stay valid
+            result.replaceCharacters(in: replacement.range, with: replacement.string)
+        }
+        return result as String
+    }
+
+    /// Where the typographic characters are (UTF-16 ranges, in order) and what they're replaced with,
+    /// skipping the arguments of text commands.
+    private func mathNormalizationReplacements() -> [(range: NSRange, string: String)] {
+        guard unicodeScalars.contains(where: { Self.mathNormalizations[$0] != nil }) else { return [] }
+        let scalars = Array(unicodeScalars)
+        var replacements: [(range: NSRange, string: String)] = []
+        var i = 0, offset = 0 // scalar index, UTF-16 offset
+        func advance() { offset += scalars[i].utf16.count; i += 1 }
+        func isLetter(_ c: Unicode.Scalar) -> Bool { ("a"..."z").contains(c) || ("A"..."Z").contains(c) }
+
+        while i < scalars.count {
+            let c = scalars[i]
+            if c == "\\" {
+                // A command name is a run of letters; otherwise it's a backslash + one character (e.g. \{ or \$).
+                var end = i + 1
+                while end < scalars.count, isLetter(scalars[end]) { end += 1 }
+                if end == i + 1 { end = min(i + 2, scalars.count) }
+                let name = String(String.UnicodeScalarView(scalars[(i + 1)..<end]))
+                while i < end { advance() }
+                guard Self.mathTextCommands.contains(name) else { continue }
+                // Skip the {…} argument, allowing nested braces and escapes.
+                while i < scalars.count, scalars[i] == " " { advance() }
+                guard i < scalars.count, scalars[i] == "{" else { continue }
+                var depth = 0
+                while i < scalars.count {
+                    let t = scalars[i]
+                    advance()
+                    if t == "\\", i < scalars.count {
+                        advance()
+                    } else if t == "{" {
+                        depth += 1
+                    } else if t == "}" {
+                        depth -= 1
+                        if depth == 0 { break }
+                    }
+                }
+            } else {
+                if let replacement = Self.mathNormalizations[c] {
+                    replacements.append((NSRange(location: offset, length: c.utf16.count), replacement))
+                }
+                advance()
+            }
+        }
+        return replacements
+    }
+}
+
 extension NSMutableAttributedString {
-    
+
     /// Inline `$...$` math, following pandoc's rules so dollar amounts and the like aren't mistaken for math:
     /// - the opening `$` is not escaped (`\$`) or part of `$$`, and is followed by a non-space character;
     /// - the closing `$` is not escaped, follows a non-space character and is not followed by a digit;

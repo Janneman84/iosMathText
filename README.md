@@ -72,6 +72,11 @@ So `It costs $5 or $10` stays plain text, and in `Pay $5, solve $x^2$` only `$x^
 
 > **Changed:** earlier versions also treated `$ x $` (with spaces just inside the dollar signs) and `$x$5` as math. Remove those spaces, or use `\( x \)`.
 
+### Typographic quotes and dashes
+iosMath only accepts ASCII in math mode, so text typed with smart quotes and dashes, or pasted from a web page or word processor, would make an equation fail. So in equations these characters are replaced with the LaTeX they stand for: `’` `‘` → `'` (so `f’(x)` shows a prime), `“` `”` → `"`, `–` `—` → `--`, the Unicode minus `−` → `-` and a no-break space → a space. Inside `\text{…}` (and `\textbf` etc.) they're kept, as they're valid there. This happens when the text is set or editing ends, in complete math blocks only (the text around them is left as is), so `text`, copied text and the text in edit mode all have the LaTeX as rendered.
+
+Autocorrect can still change LaTeX while typing (e.g. a standalone `i` becomes `I`). If your users type a lot of LaTeX, consider setting `autocorrectionType = .no` (`isAutomaticSpellingCorrectionEnabled = false` on macOS).
+
 ### Colors and dark mode
 Equations take the color and font size of the surrounding text. They follow light and dark mode automatically, also for a view or window that overrides it (`overrideUserInterfaceStyle` on iOS/tvOS, `appearance` on macOS).
 

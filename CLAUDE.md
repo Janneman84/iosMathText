@@ -64,6 +64,8 @@ xcodebuild test -scheme iosMathText -destination 'platform=macOS'
 
 **Round-tripping LaTeX.** Attachments keep the original LaTeX including tags (`latexWithTags`). The `text` getter, copy/paste, `ignore$` toggling and entering edit mode in `MathTextView` all use `replaceAttachmentsWithLatex()` to turn images back into LaTeX source; editing ends by re-parsing.
 
+**Typographic characters:** iosMath rejects any non-ASCII character in math mode. `parseMath()` stores each equation's LaTeX (and `latexWithTags`) through `normalizedForMath()` ([String+Math.swift](Sources/iosMathText/String+Math.swift)), which maps smart quotes/dashes, Unicode minus and no-break spaces to ASCII, except inside iosMath's raw text commands (`\text`, `\textrm`, `\textbf`, `\textit`, `\textsf`, `\texttt`). So rendering, the cache key, the `text` getter, copy/drag and edit mode all see the ASCII LaTeX; editing ends with a re-parse, so typed LaTeX is normalized too.
+
 **Inline `$…$` rules** follow pandoc (opening `$` followed by non-space, closing `$` preceded by non-space and not followed by a digit, no unescaped `$` or blank line inside), so prices aren't mistaken for math. See `inlineDollarPattern` in [String+Math.swift](Sources/iosMathText/String+Math.swift).
 
 **Preparse encoding** ([String+Math.swift](Sources/iosMathText/String+Math.swift)): `preparseMath()` replaces each LaTeX block with `✽<base64>❄︎` so external parsers (Markdown/HTML) don't mangle it; the views always call `unparseMath()` before parsing, so preparsed input is decoded automatically. The regexes live as statics on `NSMutableAttributedString` and are shared by both preparse and parse — keep them in sync.

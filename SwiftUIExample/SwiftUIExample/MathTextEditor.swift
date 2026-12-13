@@ -18,8 +18,9 @@
 //    SwiftUI update pass to avoid "Modifying state during view update".
 //  - setMathFont() only schedules a re-render on the next layout pass, so it's cheap, but it's
 //    still only called when the values actually changed.
-//  - Smart quotes/dashes, autocorrect and text replacement would silently corrupt LaTeX while
-//    editing (e.g. `--` or `'`), so they're turned off.
+//  - MathTextView turns smart quotes/dashes in LaTeX into ASCII, but autocorrect and text replacement
+//    still silently change LaTeX (e.g. `i` becomes `I`). This editor is mainly for typing LaTeX, so
+//    all these typing aids are turned off.
 //
 //  The `text` binding is updated when editing ends, not on every keystroke.
 //  `isEditing` is driven by the view; setting it to false from SwiftUI ends editing.

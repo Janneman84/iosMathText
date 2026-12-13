@@ -99,6 +99,48 @@ final class TextViewTests: XCTestCase {
         #endif
     }
 
+    // MARK: - Smart quotes/dashes in LaTeX become ASCII (parseMath), also when typed
+
+    #if os(iOS)
+    func testEndingEditingNormalizesTypedLatex() {
+        let window = makeWindow()
+        let textView = makeTextView(in: window)
+        textView.isEditable = true
+        show("Start", in: textView)
+        XCTAssertTrue(textView.becomeFirstResponder())
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        textView.selectedRange = NSRange(location: 5, length: 0)
+        textView.insertText(" It’s $f’(x)$ – see $\\text{“a”}$ and $f’") // as typed with smart quotes/dashes; the last $ isn't closed
+        XCTAssertTrue(textView.resignFirstResponder())
+        relayout(textView)
+        XCTAssertEqual(latexText(textView), "Start It’s $f'(x)$ – see $\\text{“a”}$ and $f’", "only complete math blocks, outside \\text")
+        XCTAssertEqual(mathAttachments(content(textView)).count, 2)
+    }
+    #elseif os(macOS)
+    func testEndingEditingNormalizesTypedLatex() {
+        let window = makeWindow()
+        let textView = makeTextView(in: window)
+        textView.isEditable = true
+        show("Start", in: textView)
+        window.makeFirstResponder(textView)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertTrue(textView.isEditing)
+        textView.setSelectedRange(NSRange(location: 5, length: 0))
+        textView.insertText(" It’s $f’(x)$ – see $\\text{“a”}$ and $f’", replacementRange: textView.selectedRange()) // as typed
+        window.makeFirstResponder(nil)
+        relayout(textView)
+        XCTAssertEqual(latexText(textView), "Start It’s $f'(x)$ – see $\\text{“a”}$ and $f’", "only complete math blocks, outside \\text")
+        XCTAssertEqual(mathAttachments(content(textView)).count, 2)
+    }
+    #endif
+
+    func testTextSetFromCodeGetsAsciiLatex() {
+        let window = makeWindow()
+        let textView = makeTextView(in: window)
+        show("It’s $f’(x)$", in: textView)
+        XCTAssertEqual(latexText(textView), "It’s $f'(x)$", "only the math changes")
+    }
+
     #if canImport(AppKit)
     // MARK: - macOS: selection colors
 

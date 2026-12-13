@@ -68,6 +68,11 @@ final class PasteboardTests: XCTestCase {
         XCTAssertTrue(pasteboard.hasImages, "equation image included")
     }
 
+    func testCopyGivesAsciiLatex() {
+        copySelection(of: "It’s $f’(x)$ – see $\\text{“a”}$")
+        XCTAssertEqual(pasteboard.string, "It’s $f'(x)$ – see $\\text{“a”}$", "only the math outside \\text changes")
+    }
+
     func testCopyKeepsNarrowSpaces() {
         let nnbsp = "\u{202F}"
         copySelection(of: "Bonjour\(nnbsp)!\n$x$\nfin")

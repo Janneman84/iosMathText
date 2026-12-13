@@ -99,6 +99,39 @@ final class ParsingTests: XCTestCase {
         XCTAssertTrue(MathTextAttachment.failedLatex.contains("\\frac{1}{"), "failure remembered")
     }
 
+    // MARK: - Typographic characters (smart quotes/dashes, pasted text)
+
+    func testNormalizedForMath() {
+        let cases: [(String, String)] = [
+            ("f’(x) + g’’(x)", "f'(x) + g''(x)"),
+            ("‘a’ “b”", "'a' \"b\""),
+            ("a–b—c", "a--b--c"),
+            ("−x", "-x"),
+            ("a\u{00A0}+\u{00A0}b", "a + b"),
+            ("x^2", "x^2"),
+            // Text commands keep their argument, including nested braces and escaped braces
+            ("f’ \\text{“it’s” – {x’}} g’", "f' \\text{“it’s” – {x’}} g'"),
+            ("\\textbf {a’\\}b’} c’", "\\textbf {a’\\}b’} c'"),
+            ("\\textit{a’} \\mathrm{b’}", "\\textit{a’} \\mathrm{b'}"),
+            ("\\texta’", "\\texta'"), // not a text command
+            ("\\text{unclosed ’", "\\text{unclosed ’"),
+            ("trailing \\", "trailing \\")
+        ]
+        for (input, expected) in cases {
+            XCTAssertEqual(input.normalizedForMath(), expected, input)
+        }
+    }
+
+    func testSmartQuotesAndDashesRenderAsAscii() {
+        let window = makeWindow()
+        let label = makeLabel(in: window)
+        show("Smart $f’(x)$, ASCII $f'(x)$, dash $a–b$ and text $\\text{“hi”}$, unclosed $f’", in: label)
+        let attachments = mathAttachments(content(label))
+        XCTAssertEqual(attachments.map(\.latex), ["f'(x)", "f'(x)", "a--b", "\\text{“hi”}"], "all render, with ASCII LaTeX outside \\text")
+        XCTAssertTrue(attachments[0].image === attachments[1].image, "’ is the prime, so the same cached image")
+        XCTAssertEqual(latexText(label), "Smart $f'(x)$, ASCII $f'(x)$, dash $a--b$ and text $\\text{“hi”}$, unclosed $f’", "the text has the LaTeX as rendered")
+    }
+
     func testNamedColorsAreNotSupported() {
         // iosMath only accepts hex colors; documented in the README
         let window = makeWindow()

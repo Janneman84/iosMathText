@@ -103,8 +103,10 @@ extension NSAttributedString {
             guard matchedSubstring.count >= (inset * 2) else { continue }
             let latexSubstring = matchedSubstring.dropFirst(inset).dropLast(inset)
             
-            let substringStr = String(matchedSubstring) // LaTeX + tags
-            let latexStr = String(latexSubstring)
+            // Typographic quotes, dashes etc. (smart quotes/dashes, pasted text) become ASCII, which iosMath requires,
+            // so the text, copy and editing all have the LaTeX as rendered
+            let substringStr = String(matchedSubstring).normalizedForMath() // LaTeX + tags
+            let latexStr = String(latexSubstring).normalizedForMath()
             let mode: MTMathUILabelMode = isCentered ? .display : .text
             
             let attachment = MathTextAttachment()
