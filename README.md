@@ -1,4 +1,7 @@
 # iosMathText
+
+[![Platforms](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2FJanneman84%2FiosMathText%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/Janneman84/iosMathText) [![Swift versions](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2FJanneman84%2FiosMathText%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/Janneman84/iosMathText) [![Latest version](https://img.shields.io/github/v/tag/Janneman84/iosMathText?label=version)](https://github.com/Janneman84/iosMathText/tags) [![CI](https://github.com/Janneman84/iosMathText/actions/workflows/ci.yml/badge.svg)](https://github.com/Janneman84/iosMathText/actions/workflows/ci.yml) [![License](https://img.shields.io/github/license/Janneman84/iosMathText)](LICENSE)
+
 Show text with beautifully rendered math/equations in your iOS ánd macOS app!
 
 This package leverages the power of <a href="https://github.com/kostub/iosMath">iosMath</a> to create `MathTextView` and `MathLabel`. These views process text with LaTeX math code and turns it into something like this: 
