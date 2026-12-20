@@ -129,6 +129,14 @@ Which to use?
 
 All these listed features can be turned on or off. Note that tvOS can't select/edit text. Only use `MathTextView` if you have a reason to, else stick to `MathLabel` for performance. Watch out that `numberOfLines` is 1 by default, you might want to set this to 0 for unlimited lines.
 
+## Questions about equations
+
+Equations are typeset by [iosMath](https://github.com/kostub/iosMath). iosMathText finds the math in your text and shows it in `MathLabel` and `MathTextView`.
+
+- iosMath doesn't support every LaTeX command. If an equation shows up as raw LaTeX, it probably contains invalid LaTeX or a command iosMath doesn't support. See [Supported formula types](https://github.com/kostub/iosMath#supported-formula-types) in the iosMath README.
+- Math fonts come from iosMath (`import iosMath` for the font name constants).
+- To find out where a problem comes from, try the same LaTeX in a plain `MTMathUILabel`. If it fails there too, please report it to [iosMath](https://github.com/kostub/iosMath/issues). If it only fails in iosMathText, please [open an issue here](https://github.com/Janneman84/iosMathText/issues) with the LaTeX string.
+
 ## Details
 
 ### Dollar signs (ignore$ disabled)
