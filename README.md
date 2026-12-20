@@ -4,6 +4,8 @@
 
 #### _Show text with beautifully rendered LaTeX math/equations in your iOS, iPadOS, tvOS ánd macOS app!_
 
+`MathTextView` and `MathLabel` are drop-in subclasses of `UITextView`/`UILabel` (UIKit) and `NSTextView`/`NSTextField` (AppKit) that render LaTeX math inline with your text, between `$…$`, `$$…$$`, `\(…\)` or `\[…\]`.
+
 - Pixel perfect rendering and baseline alignment
 - Fast and optimized
 - Really easy to use
@@ -17,14 +19,30 @@ This package leverages the power of <a href="https://github.com/kostub/iosMath">
 
 <img width="264" height="585" alt="equationsolve" src="https://github.com/user-attachments/assets/774a8ed5-b717-47db-8d20-4f065394b773" />
 
-<sub>As you can see it's ideal to show AI chatbot responses like this.</sub>
+### Showing AI chatbot responses with equations
+
+LLM chatbots often answer with LaTeX. Set the response as the text of a `MathTextView` or `MathLabel` and the equations are rendered inline, in the middle of your text, instead of showing raw `\frac{...}` code.
+
+## Quick start
+
+Add `https://github.com/Janneman84/iosMathText` as a Swift package, then:
+
+```swift
+import iosMathText
+
+let label = MathLabel()
+label.numberOfLines = 0
+label.text = "The solution of \\(ax^2+bx+c=0\\) is \\[x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}\\]"
+```
+
+More details under [Installation](#installation) and [Usage example](#usage-example).
 
 ### Compatible with Markdown parsers
 
-This package is designed and tested to work together with other text parsers to create rich text, like HTML or Markdown parsers. Below is an example of Markdown code parsed with <a href="https://github.com/chrisdhaan/CDMarkdownKit">CMarkdownKit</a>. As you can see it is also dark mode compatible:
+This package is designed and tested to work together with other text parsers to create rich text, like HTML or Markdown parsers. Below is an example of Markdown code parsed with <a href="https://github.com/chrisdhaan/CDMarkdownKit">CDMarkdownKit</a>. As you can see it is also dark mode compatible:
 
-<img width="403" height="874" alt="Simulator Screenshot - iPhone 17 - 2026-06-13 at 20 45 56" src="https://github.com/user-attachments/assets/0b2a7a11-bdc8-4607-9324-331420a97f23" />
-<img width="403" height="874" alt="Simulator Screenshot - iPhone 17 - 2026-06-13 at 22 12 01" src="https://github.com/user-attachments/assets/66d80dd3-c500-4de7-afd1-64b17137d25a" />
+<img width="403" height="874" alt="Markdown text with rendered LaTeX equations in a MathTextView on iPhone" src="https://github.com/user-attachments/assets/0b2a7a11-bdc8-4607-9324-331420a97f23" />
+<img width="403" height="874" alt="Markdown text with rendered LaTeX equations in a MathTextView on iPhone, second example" src="https://github.com/user-attachments/assets/66d80dd3-c500-4de7-afd1-64b17137d25a" />
 
 For this you will need to [preparse](#preparsing-for-eg-markdown-parsers).
 
@@ -32,12 +50,17 @@ For this you will need to [preparse](#preparsing-for-eg-markdown-parsers).
 
 When you edit the text of `MathTextView` the underlying LaTeX codes will be shown, which you can edit to your liking. As soon as you finish editing the formatted equations will be shown again, so you can instantly see if your edits were successful.
 
-<img width="302" height="656" alt="Simulator Screenshot - iPhone 17 - 2026-07-05 at 10 31 42" src="https://github.com/user-attachments/assets/7a070c6f-d9be-43f4-8d75-f55dbef42ef4" />
-<img width="302" height="656" alt="Simulator Screenshot - iPhone 17 - 2026-07-05 at 10 31 35" src="https://github.com/user-attachments/assets/cf8d3636-ae17-48fd-aaa2-bde6e70cb400" />
+<img width="302" height="656" alt="MathTextView while editing LaTeX, first screenshot" src="https://github.com/user-attachments/assets/7a070c6f-d9be-43f4-8d75-f55dbef42ef4" />
+<img width="302" height="656" alt="MathTextView while editing LaTeX, second screenshot" src="https://github.com/user-attachments/assets/cf8d3636-ae17-48fd-aaa2-bde6e70cb400" />
+
+## Why not use iosMath or a web view directly?
+
+- **iosMath alone** (`MTMathUILabel`) renders a single equation. It doesn't mix equations with ordinary text, so you'd have to split the text and lay out the pieces yourself. iosMathText does that for you, and builds on iosMath for the actual typesetting.
+- **A web view with MathJax or KaTeX** can show equations, but it isn't native text: it's heavier, and it doesn't behave like a `UITextView`/`NSTextView` for selection, copy/paste, dynamic type or dark mode. Here the equations are text attachments inside a real text view or label.
 
 ## Installation
 
-First install this package through SPM using the Github url `https://github.com/Janneman84/iosMathText`. Make sure the library is linked to the target.
+First install this package through Swift Package Manager using the GitHub url `https://github.com/Janneman84/iosMathText`. Make sure the library is linked to the target.
 
 Then all you have to do is add `import iosMathText` and `import iosMath` and you should be able to access `MathTextView` and `MathLabel`.
 
@@ -72,9 +95,9 @@ mathLabel.text = mathText
 The scale params let you choose the font size of the equation relative to the font size of the text. However a value over 5 will be treated as an absolute size.
 
 ## Preparsing for e.g. Markdown parsers
-Other parsers may break LaTeX codes inside your string. To prevent this you may call `preparseMath()` on the (attributed) string. This will base64 encode the LaTeX codes in the string to keep them save. The iosMathText parser will decode this automatically.
+Other parsers may break LaTeX codes inside your string. To prevent this you may call `preparseMath()` on the (attributed) string. This will base64 encode the LaTeX codes in the string to keep them safe. The iosMathText parser will decode this automatically.
 
-This is an example to combine iosMathText with <a href="https://github.com/chrisdhaan/CDMarkdownKit">CMarkdownKit</a>
+This is an example to combine iosMathText with <a href="https://github.com/chrisdhaan/CDMarkdownKit">CDMarkdownKit</a>
 ```swift
 let latexMarkdownString = ...
 
