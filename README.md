@@ -76,15 +76,17 @@ import iosMath // For accessing font name consts
 /*
   Instance an MathTextView and/or MathLabel and add it to your UI.
   These are subclasses of UITextView/UILabel (iOS/iPadOS/tvOS) and NSTextView/NSTextField (macOS).
-  They add one extra method: setMathFont() and one property: mathFont. Both do the same.
-  There is also one new property: ignore$. When true it will not look for LaTeX between dollar signs.
+  It adds setMathFont() and mathFont. Both let you set the desired math font.
+  Property ignore$ controls if it will look for LaTeX between dollar signs, recommended to set to true if possible.
 */
 
 let mathText = "To solve the equation \\(5x^2 = 100\\),\n\n\\[5x^2 = 100\\]\n\n\\[\\frac{5x^2}{5} = \\frac{100}{5}\\]\n\n\\[x^2 = 20\\]\n\nNow, to solve for \\(x\\), you take the square root of both sides. Remember, when you take the square root of both sides of an equation, you must consider both the positive and negative root solutions:\n\n\\[x = \\pm\\sqrt{20}\\]\n\nSimplifying the square root of 20, knowing that \\(20 = 4 \\times 5\\) and \\(\\sqrt{4}\\) is 2, we get:\n\n\\[x = \\pm 2\\sqrt{5}\\]"
 
+// using setMathFont()
 mathTextView.setMathFont(name: MTFontNameLatinModern, inlineScale: 1.1, displayScale: 1.2)
 mathTextView.text = mathText
 
+// using mathFont
 mathLabel.mathFont.name = MTFontNameNewComputerModern
 mathLabel.mathFont.inlineScale = 15
 mathLabel.mathFont.displayScale = 20
